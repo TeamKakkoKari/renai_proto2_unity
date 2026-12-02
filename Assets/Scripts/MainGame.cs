@@ -1251,9 +1251,9 @@ public class MainGame : MonoBehaviour
         speakButton.GetComponent<Image>().color = new Color(0.20f, 0.42f, 0.24f); // v25: 色だけはシーンでも上書きする（白文字のコントラストのため。位置・大きさは変えない）
         var palPanel = MkPanelA(at, new Color(0.98f, 0.96f, 0.90f, 0.97f), 16, 448, 944, 256, 0, 0, "PalettePanel");
         palPanel.raycastTarget = false;
-        tabsArea = SetRectForce(FindOrNew(at, "Tabs").GetComponent<RectTransform>(), 32, 500, 690, 54); // v40: 検索バーの下へ移動（強制）
-        BuildSearchField(at, 32, 452, 540, 42); // v40: 検索欄をパレット最上段の横長バーに移動・拡大
-        paletteArea = SetRectForce(FindOrNew(at, "Palette").GetComponent<RectTransform>(), 32, 560, 912, 104); // v40: 検索バー追加ぶん行数を3行に
+        tabsArea = SetRectForce(FindOrNew(at, "Tabs").GetComponent<RectTransform>(), 32, 512, 690, 52); // v41: 検索バーを高くしたぶん下へ（強制）
+        BuildSearchField(at, 32, 450, 540, 56); // v41: 検索バーをさらに高く（v40: 42→56）
+        paletteArea = SetRectForce(FindOrNew(at, "Palette").GetComponent<RectTransform>(), 32, 570, 912, 94); // v41: 検索バーを高くしたぶん開始位置を下へ
         var hint = MkLabelA(at, "ⓘ 単語を選んで、自由に文章を作りましょう！", 14, new Color(0.32f, 0.28f, 0.22f), 32, 668, 700, 28, 0, 0, TextAnchor.UpperLeft, "PaletteHintLabel"); // v29: 20→28
         hint.color = new Color(0.32f, 0.28f, 0.22f); // v25: シーン再利用時も色を直す
         hint.raycastTarget = false;
@@ -1278,9 +1278,9 @@ public class MainGame : MonoBehaviour
         img.type = Image.Type.Sliced;
         img.color = new Color(1f, 1f, 1f, 0.95f);
         var field = GetOrAdd<InputField>(go);
-        var textComp = MkLabel(go.transform, "", 19, new Color(0.25f, 0.22f, 0.18f), 10, 0, w - 16, h, TextAnchor.MiddleLeft, "SearchText");
+        var textComp = MkLabel(go.transform, "", 22, new Color(0.25f, 0.22f, 0.18f), 10, 0, w - 16, h, TextAnchor.MiddleLeft, "SearchText");
         textComp.supportRichText = false;
-        var ph = MkLabel(go.transform, "✏ 打つと単語に変換", 16, new Color(0.35f, 0.32f, 0.28f), 10, 0, w - 16, h, TextAnchor.MiddleLeft, "SearchPlaceholder");
+        var ph = MkLabel(go.transform, "✏ 打つと単語に変換", 18, new Color(0.35f, 0.32f, 0.28f), 10, 0, w - 16, h, TextAnchor.MiddleLeft, "SearchPlaceholder");
         ph.color = new Color(0.35f, 0.32f, 0.28f); // v25: シーン再利用時も色を直す
         field.textComponent = textComp;
         field.placeholder = ph;
@@ -1289,10 +1289,10 @@ public class MainGame : MonoBehaviour
         // 案1「打って変換」: Enterで入力を終えたら、打った文字を単語に変換して文に加える
         field.onEndEdit.AddListener((string s) => ConvertSearchToWords());
         // v40: ボタンは入力欄の下ではなく右隣に、入力欄と同じ高さで大きく置く（位置は強制）
-        var convB = MkButtonA(parent, "⌨ 単語にする", 15, x + w + 8, y, 178, h, () => ConvertSearchToWords(), 0, 0, "SearchConvertButton");
+        var convB = MkButtonA(parent, "⌨ 単語にする", 16, x + w + 8, y, 178, h, () => ConvertSearchToWords(), 0, 0, "SearchConvertButton");
         LightButton(convB);
         SetRectForce(convB.GetComponent<RectTransform>(), x + w + 8, y, 178, h);
-        var freeB = MkButtonA(parent, "そのまま使う", 15, x + w + 194, y, 178, h, () => AddFreeWord(), 0, 0, "SearchFreeButton");
+        var freeB = MkButtonA(parent, "そのまま使う", 16, x + w + 194, y, 178, h, () => AddFreeWord(), 0, 0, "SearchFreeButton");
         LightButton(freeB);
         SetRectForce(freeB.GetComponent<RectTransform>(), x + w + 194, y, 178, h);
     }
@@ -1553,8 +1553,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v40 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v40 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v41 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v41 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -2382,8 +2382,8 @@ public class MainGame : MonoBehaviour
             string catId = def.Key;
             float tw = def.Value.Length * 18f + 28f;
             // タブが横に収まらない場合は2行目に折り返す（検索欄と重ねない）
-            if (x > 0f && x + tw > 690f) { x = 0f; ty += 28f; }
-            var tab = MkButton(tabsArea, def.Value, 15, x, ty, tw, 26, () =>
+            if (x > 0f && x + tw > 690f) { x = 0f; ty += 27f; }
+            var tab = MkButton(tabsArea, def.Value, 15, x, ty, tw, 25, () =>
             {
                 activeCategory = catId;
                 palettePage = 0;
