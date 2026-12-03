@@ -14,6 +14,8 @@ using UnityEngine.UI;
 // その場でプレビュー反映する。再生中・シーン未生成のときは反映せず、保存のみ行う。
 // 部品ごとのロック（UiSettings の 〜Locked）が ON の部品は、プレビュー適用の
 // 対象からも外れ、入力は無効化される（シーン側の個別変更が優先される）。
+// v45: 第3段階として、ウィンドウ下部に「検証を実行」ボタンと結果エリアを追加。
+// 検証本体は UiLayoutValidator（設定値から再計算する決定的なチェック）。
 public class UiSettingsWindow : EditorWindow
 {
     private const string AssetPath = "Assets/Resources/settings/UiSettings.asset";
@@ -26,6 +28,8 @@ public class UiSettingsWindow : EditorWindow
     private Vector2 scroll;
     private string captureMessage;
     private readonly HashSet<string> changedFields = new HashSet<string>();
+    private UiLayoutValidator.Result validation; // v45: レイアウト検証の結果
+    private bool validationStale;
 
     // ---------- 部品と設定項目の対応 ----------
 
@@ -288,6 +292,7 @@ public class UiSettingsWindow : EditorWindow
     {
         RecomputeChanged();
         ApplyPreview();
+        if (validation != null) validationStale = true; // v45: 値が変わったら検証結果は古い印を付ける
         Repaint();
     }
 
@@ -321,6 +326,7 @@ public class UiSettingsWindow : EditorWindow
         EditorGUILayout.EndScrollView();
 
         DrawFooter();
+        DrawValidation();
     }
 
     private void DrawPart(PartDef part)
@@ -410,6 +416,43 @@ public class UiSettingsWindow : EditorWindow
         }
         if (GUILayout.Button("設定を保存")) SaveSettings();
         EditorGUILayout.EndHorizontal();
+    }
+
+    // ---------- レイアウト検証（v45: 第3段階） ----------
+
+    // UiSettings の現在値（プレビュー値）からレイアウトを再計算して検証する。
+    // シーンの有無に依存しない決定的なチェックで、保存前でも実行できる。
+    private void DrawValidation()
+    {
+        EditorGUILayout.Space(8f);
+        EditorGUILayout.LabelField("レイアウト検証（UI厳守事項の自動チェック）", EditorStyles.boldLabel);
+        if (GUILayout.Button("検証を実行"))
+        {
+            validation = UiLayoutValidator.Validate(working);
+            validationStale = false;
+        }
+        if (validation != null)
+        {
+            if (validationStale)
+                EditorGUILayout.HelpBox("値が変更されています。以下の結果は古い内容です。「検証を実行」を押し直してください。", MessageType.Warning);
+            if (validation.issues.Count == 0)
+            {
+                EditorGUILayout.HelpBox("問題は見つかりませんでした（自動チェック " + validation.checkCount + " 項目）。", MessageType.Info);
+            }
+            else
+            {
+                EditorGUILayout.HelpBox(validation.issues.Count + " 件の問題が見つかりました。", MessageType.Warning);
+                foreach (var issue in validation.issues)
+                    EditorGUILayout.HelpBox(issue, MessageType.Warning);
+            }
+            if (validation.skippedParts.Count > 0)
+                EditorGUILayout.HelpBox("ロック中のため検証対象外の部品: " +
+                    string.Join("、", validation.skippedParts.ToArray()) +
+                    "（シーン側の値が優先されるため、設定値では判定できません）", MessageType.Info);
+        }
+        // 自動化できない項目は、手動確認リストとして常時表示する
+        EditorGUILayout.HelpBox("手動確認リスト（自動化できない項目）:\n・ " +
+            string.Join("\n・ ", UiLayoutValidator.ManualChecks), MessageType.None);
     }
 
     // ---------- 変更検知（作業コピーと実アセットの比較） ----------
