@@ -73,6 +73,29 @@ public class MainGame : MonoBehaviour
     private RectTransform root;
     // シーンに生成済みのUIを使う間は、手動編集を尊重してレイアウトを上書きしない
     private bool preserveLayout;
+    // v43: UI調整ツール第1段階。配置・文字サイズは UiSettings（設定アセット）から読む。
+    // アセットが無ければ UiSettings の初期値（従来のコード内数値と同値）で動く。
+    private UiSettings uiSettings;
+    private UiSettings S { get { return uiSettings != null ? uiSettings : UiSettings.Defaults; } }
+    // 設定適用の対象部品（ロック判定用）。構築・レイアウト処理の入口で切り替える
+    private enum UiPart { None, Bubble, Portrait, TopBar, AskPanel, Palette, EvalCard }
+    private UiPart currentPart = UiPart.None;
+    private bool CurrentPartLocked
+    {
+        get
+        {
+            switch (currentPart)
+            {
+                case UiPart.Bubble: return S.bubbleLocked;
+                case UiPart.Portrait: return S.portraitLocked;
+                case UiPart.TopBar: return S.topBarLocked;
+                case UiPart.AskPanel: return S.askPanelLocked;
+                case UiPart.Palette: return S.paletteLocked;
+                case UiPart.EvalCard: return S.evalCardLocked;
+                default: return false;
+            }
+        }
+    }
     private Image bgSky;
     private Image bgGround;
     private RawImage bgArt;
@@ -142,7 +165,7 @@ public class MainGame : MonoBehaviour
         { "savanna", new float[] { 0f, -32f } },
     };
     private const float MapOrtho = 118f;
-    private const float PortraitY = 60f; // v25: 上部帯(60px)分だけ立ち絵を下げる。シーンUIでは再生成時に反映
+    // v43: 立ち絵の位置・寸法は UiSettings（portraitX / portraitY / portraitWidth / portraitHeight）へ移行
 
     private string SavePath { get { return Path.Combine(Application.persistentDataPath, "affection.json"); } }
 
@@ -150,6 +173,7 @@ public class MainGame : MonoBehaviour
     private void Awake()
     {
         EnsureEventSystem();
+        uiSettings = Resources.Load<UiSettings>("settings/UiSettings"); // v43: UI設定アセット（無ければ初期値で動く）
         root = FindSceneRoot();
         // シーンに生成済みのUIがあれば再利用し、その間はレイアウトを上書きしない
         preserveLayout = root != null;
@@ -162,6 +186,7 @@ public class MainGame : MonoBehaviour
     public void BuildUiForEditor()
     {
         EnsureEventSystem();
+        uiSettings = Resources.Load<UiSettings>("settings/UiSettings"); // v43
         root = FindSceneRoot();
         if (root == null) root = CreateCanvasRoot();
         preserveLayout = false;
@@ -209,7 +234,7 @@ public class MainGame : MonoBehaviour
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         var scaler = canvasGo.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1280, 720);
+        scaler.referenceResolution = new Vector2(S.referenceWidth, S.referenceHeight); // v43: UiSettings
         scaler.matchWidthOrHeight = 0.5f;
         canvasGo.AddComponent<GraphicRaycaster>();
         var rt = new GameObject("Root").AddComponent<RectTransform>();
@@ -223,7 +248,8 @@ public class MainGame : MonoBehaviour
 
     private void BuildAll()
     {
-        jpFont = Resources.Load<Font>("fonts/MPLUSRounded1c-Bold");
+        // v43: UiSettings の baseFont が指定されていればそちらを優先する
+        jpFont = (uiSettings != null && uiSettings.baseFont != null) ? uiSettings.baseFont : Resources.Load<Font>("fonts/MPLUSRounded1c-Bold");
         LoadData();
         LoadAffection();
         BuildUi();
@@ -450,7 +476,7 @@ public class MainGame : MonoBehaviour
 
     private RectTransform SetRect(RectTransform rt, float x, float y, float w, float h)
     {
-        if (preserveLayout) return rt;
+        if (preserveLayout || CurrentPartLocked) return rt; // v43: ロック中の部品はシーン側の値を尊重
         rt.anchorMin = new Vector2(0, 1);
         rt.anchorMax = new Vector2(0, 1);
         rt.pivot = new Vector2(0, 1);
@@ -464,6 +490,9 @@ public class MainGame : MonoBehaviour
     // ならない。LayoutBubble() はこの関数だけを使って配置する。
     private RectTransform SetRectForce(RectTransform rt, float x, float y, float w, float h)
     {
+        // v43: UiSettings でロックされた部品は、設定の適用をスキップして
+        // シーン側で個別に編集した値をそのまま使う（SetRectForce の「強制」の例外）。
+        if (CurrentPartLocked) return rt;
         rt.anchorMin = new Vector2(0, 1);
         rt.anchorMax = new Vector2(0, 1);
         rt.pivot = new Vector2(0, 1);
@@ -478,7 +507,7 @@ public class MainGame : MonoBehaviour
     // 画面サイズが変わっても、要素が基準の端に張り付いたまま画面外へ出ないための仕組み。
     private RectTransform SetRectA(RectTransform rt, float ax, float ay, float x, float y, float w, float h)
     {
-        if (preserveLayout) return rt;
+        if (preserveLayout || CurrentPartLocked) return rt; // v43: ロック中の部品はシーン側の値を尊重
         rt.anchorMin = new Vector2(ax, ay);
         rt.anchorMax = new Vector2(ax, ay);
         rt.pivot = new Vector2(ax, ay);
@@ -499,8 +528,8 @@ public class MainGame : MonoBehaviour
     }
 
     // 設計座標(1280×720)からアンカー端までの距離への変換
-    private float AnchorX(float ax, float x, float w) { return ax == 1f ? 1280f - (x + w) : x; }
-    private float AnchorY(float ay, float y, float h) { return ay == 0f ? 720f - (y + h) : y; }
+    private float AnchorX(float ax, float x, float w) { return ax == 1f ? S.referenceWidth - (x + w) : x; }
+    private float AnchorY(float ay, float y, float h) { return ay == 0f ? S.referenceHeight - (y + h) : y; }
 
     private GameObject NewObj(Transform parent, string name)
     {
@@ -761,6 +790,7 @@ public class MainGame : MonoBehaviour
     private void LayoutBubble()
     {
         if (bubblePanel == null || nameLabel == null || personalityLabel == null || dialogueLabel == null) return;
+        currentPart = UiPart.Bubble; // v43
         if (nameLabel.transform.parent != bubblePanel.transform) nameLabel.transform.SetParent(bubblePanel.transform, false);
         if (personalityLabel.transform.parent != bubblePanel.transform) personalityLabel.transform.SetParent(bubblePanel.transform, false);
         if (dialogueLabel.transform.parent != bubblePanel.transform) dialogueLabel.transform.SetParent(bubblePanel.transform, false);
@@ -772,17 +802,17 @@ public class MainGame : MonoBehaviour
         if (nextButton != null) nextButton.transform.SetAsLastSibling();
         // 吹き出し本体の位置もここで確定する（シーンの値が違っていても、文字とずれないように）。
         // v27: SetRectForce で、preserveLayout に関わらず必ず適用する。
-        SetRectForce(bubblePanel.rectTransform, 16, 92, 388, bubblePanel.rectTransform.sizeDelta.y);
-        float boxW = 356f;
-        float padX = 16f, padTop = 12f; // v29: 上余白も広げる
+        SetRectForce(bubblePanel.rectTransform, S.bubbleX, S.bubbleY, S.bubbleWidth, bubblePanel.rectTransform.sizeDelta.y);
+        float boxW = S.bubbleWidth - 2f * S.bubblePadding;
+        float padX = S.bubblePadding, padTop = S.bubbleTopPadding; // v29: 上余白も広げる
         float y = padTop; // 吹き出し内座標（上端からの距離）
         nameLabel.resizeTextForBestFit = false;
-        nameLabel.fontSize = 24;
+        if (!S.bubbleLocked) nameLabel.fontSize = S.nameFontSize; // v43: ロック時はシーン側の文字サイズを尊重
         nameLabel.color = new Color(0.25f, 0.45f, 0.25f);
         nameLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
         nameLabel.verticalOverflow = VerticalWrapMode.Overflow; // v29
-        SetRectForce(nameLabel.rectTransform, padX, y, boxW, 40); // v29: 24pxの名前は28pxでは足りない（31.7px必要）→40px
-        y += 40f + 4f;
+        SetRectForce(nameLabel.rectTransform, padX, y, boxW, S.nameHeight); // v29: 24pxの名前は28pxでは足りない（31.7px必要）→40px
+        y += S.nameHeight + 4f;
         float persH = 0f;
         if (personalityLabel.gameObject.activeSelf && !string.IsNullOrEmpty(personalityLabel.text))
         {
@@ -790,7 +820,8 @@ public class MainGame : MonoBehaviour
             // 人名が行またぎで次行へ送られると、見積もりより1行増えて重なることがあった。
             string persWrapped;
             int persFs, persLines;
-            FitWrapped(personalityLabel.text, 13, 10, boxW, 3, out persWrapped, out persFs, out persLines);
+            int persBase = S.bubbleLocked ? personalityLabel.fontSize : S.personalityFontSize; // v43
+            FitWrapped(personalityLabel.text, persBase, S.personalityMinFontSize, boxW, 3, out persWrapped, out persFs, out persLines);
             persH = Mathf.Max(30f, persLines * persFs * 1.50f + 12f); // v29: 行高1.50＋余白12px
             personalityLabel.resizeTextForBestFit = false;
             personalityLabel.fontSize = persFs;
@@ -815,11 +846,12 @@ public class MainGame : MonoBehaviour
         // WrapText 自体が人名の行またぎを避けるので、NameSplitsAt での縮小は不要。
         string dlgWrapped;
         int dlgFs, dlgLines;
-        FitWrapped(dlg, 22, 13, boxW, 5, out dlgWrapped, out dlgFs, out dlgLines);
+        int dlgBase = S.bubbleLocked ? dialogueLabel.fontSize : S.dialogueFontSize; // v43
+        FitWrapped(dlg, dlgBase, S.dialogueMinFontSize, boxW, 5, out dlgWrapped, out dlgFs, out dlgLines);
         float dlgH = Mathf.Max(44f, dlgLines * dlgFs * 1.50f + 16f); // v29: 行高1.50＋余白16px
         // v29: 吹き出しがパレット（上端448）に届かないよう、高さ上限340pxで抑える。
         // 340pxを超えそうな長いセリフだけフォントを1pxずつ小さくし、文字を切らずに収める。
-        while (dlgFs > 13 && y + dlgH + 8f + 36f + 20f > 340f)
+        while (dlgFs > S.dialogueMinFontSize && y + dlgH + 8f + S.nextButtonHeight + 20f > 340f)
         {
             dlgFs--;
             dlgWrapped = WrapText(dlg, dlgFs, boxW);
@@ -836,27 +868,28 @@ public class MainGame : MonoBehaviour
         dialogueLabel.verticalOverflow = VerticalWrapMode.Overflow; // v29
         SetRectForce(dialogueLabel.rectTransform, padX, y, boxW, dlgH);
         y += dlgH + 8f;
-        float bubbleH = y + 36f + 20f; // v29: 下余白12→20px
-        bubblePanel.rectTransform.sizeDelta = new Vector2(388f, bubbleH);
+        float bubbleH = y + S.nextButtonHeight + 20f; // v29: 下余白12→20px
+        if (!S.bubbleLocked) bubblePanel.rectTransform.sizeDelta = new Vector2(S.bubbleWidth, bubbleH); // v43: ロック時はシーン側の大きさを尊重
         if (nextButton != null)
         {
             DedupeButton("NextButton", nextButton); // v42: 2個目の「つぎへ」を残さない
-            SetRectForce(nextButton.GetComponent<RectTransform>(), 388f - 16f - 128f, bubbleH - 12f - 36f, 128f, 36f);
+            SetRectForce(nextButton.GetComponent<RectTransform>(), S.bubbleWidth - S.bubblePadding - S.nextButtonWidth, bubbleH - 12f - S.nextButtonHeight, S.nextButtonWidth, S.nextButtonHeight);
             // v26: 次へボタンも白背景＋黒文字にする（クリーム色の吹き出しの上で、枠線つきで見える）
             var nimg = nextButton.GetComponent<Image>();
             if (nimg != null) nimg.color = new Color(1f, 1f, 1f, 1f);
             var nlab = nextButton.GetComponentInChildren<Text>();
-            if (nlab != null) nlab.color = new Color(0.22f, 0.18f, 0.14f, 1f);
+            if (nlab != null) nlab.color = S.buttonTextColor; // v43
         }
+        currentPart = UiPart.None; // v43
     }
 
     // 発言プレビューの高さを文章量に合わせて組み直す（最大3行）。発言ボタンはその下にずらす。
     private void LayoutSentence()
     {
         if (sentenceLabel == null || speakButton == null || sentenceBgImg == null || sayPanelImg == null) return;
-        float boxW = 424f;
+        float boxW = S.chipsAreaWidth; // v43
         string s = sentenceLabel.text ?? "";
-        int fs = FitFontForBox(s, 22, 13, boxW, 3 * 22 * 1.50f);
+        int fs = FitFontForBox(s, S.sentenceFontSize, 13, boxW, 3 * S.sentenceFontSize * 1.50f);
         int lines = Mathf.Min(3, LinesFor(s, fs, boxW));
         float h = Mathf.Max(46f, lines * fs * 1.50f + 12f); // v29
         sentenceLabel.resizeTextForBestFit = false;
@@ -864,11 +897,11 @@ public class MainGame : MonoBehaviour
         sentenceLabel.fontSize = fs;
         var srt = sentenceLabel.rectTransform;
         srt.sizeDelta = new Vector2(boxW, h);
-        sentenceBgImg.rectTransform.sizeDelta = new Vector2(432f, h + 12f); // v29
+        sentenceBgImg.rectTransform.sizeDelta = new Vector2(S.chipsAreaWidth + 8f, h + 12f); // v29
         var brt = speakButton.GetComponent<RectTransform>();
         float speakTop = 248f + (h + 12f) + 8f;
         brt.anchoredPosition = new Vector2(brt.anchoredPosition.x, -speakTop);
-        brt.sizeDelta = new Vector2(424f, 54f);
+        if (!S.askPanelLocked) brt.sizeDelta = new Vector2(S.speakButtonWidth, S.speakButtonHeight); // v43: ロック時はシーン側の大きさを尊重
     }
 
     // 文字の縁取り（背景が写真・イラストでも読みやすくする）
@@ -1088,7 +1121,7 @@ public class MainGame : MonoBehaviour
         var img = b.GetComponent<Image>();
         if (img != null) img.color = new Color(1f, 1f, 1f, 1f);
         var lab = b.GetComponentInChildren<Text>();
-        if (lab != null) lab.color = new Color(0.22f, 0.18f, 0.14f, 1f);
+        if (lab != null) lab.color = S.buttonTextColor; // v43
     }
 
     private Button MkButtonA(Transform parent, string text, int fontSize, float x, float y, float w, float h, Action onClick, float ax, float ay, string objName = null)
@@ -1149,15 +1182,17 @@ public class MainGame : MonoBehaviour
         bgArt.raycastTarget = false;
         bgArtGo.SetActive(false);
 
-        portraitBox = SetRect(FindOrNew(root, "PortraitBox").GetComponent<RectTransform>(), 450, PortraitY, 380, 652);
+        currentPart = UiPart.Portrait; // v43
+        portraitBox = SetRect(FindOrNew(root, "PortraitBox").GetComponent<RectTransform>(), S.portraitX, S.portraitY, S.portraitWidth, S.portraitHeight);
         // 立ち絵は画面上端の中央にアンカーする（横幅が変わっても中央を保つ）
-        if (!preserveLayout)
+        if (!preserveLayout && !S.portraitLocked)
         {
             portraitBox.anchorMin = new Vector2(0.5f, 1);
             portraitBox.anchorMax = new Vector2(0.5f, 1);
             portraitBox.pivot = new Vector2(0.5f, 1);
-            portraitBox.anchoredPosition = new Vector2(0, -PortraitY);
+            portraitBox.anchoredPosition = new Vector2(0, -S.portraitY);
         }
+        currentPart = UiPart.None; // v43
         var pgo = FindOrNew(portraitBox, "Portrait");
         portraitImg = GetOrAdd<RawImage>(pgo);
         portraitImg.raycastTarget = false;
@@ -1175,39 +1210,41 @@ public class MainGame : MonoBehaviour
         AddPointerDown(catcher.gameObject, OnClickAdvance);
 
         // 上部: 浮いたピル型ステータス表示（参考画像風）
-        var top = SetRect(FindOrNew(root, "TopBar").GetComponent<RectTransform>(), 0, 0, 1280, 720).transform;
+        currentPart = UiPart.TopBar; // v43
+        var top = SetRect(FindOrNew(root, "TopBar").GetComponent<RectTransform>(), 0, 0, S.referenceWidth, S.referenceHeight).transform;
         // v23: 上部に濃い帯を追加（タイトル/ピルが背景・立ち絵に浮かないように）。
         // 新規要素なので preserveLayout に関わらず帯の配置をここで確定する。
-        var topBand = MkPanelTopBand(top, new Color(0.05f, 0.06f, 0.12f, 0.95f), 60, "TopBand");
+        var topBand = MkPanelTopBand(top, new Color(0.05f, 0.06f, 0.12f, 0.95f), S.topBarHeight, "TopBand");
         topBand.raycastTarget = false;
         var tbRt = topBand.rectTransform;
         tbRt.anchorMin = new Vector2(0, 1); tbRt.anchorMax = new Vector2(1, 1);
-        tbRt.offsetMin = new Vector2(0, -60f); tbRt.offsetMax = Vector2.zero;
+        tbRt.offsetMin = new Vector2(0, -S.topBarHeight); tbRt.offsetMax = Vector2.zero;
         MkButton(top, "🗺 マップ", 16, 16, 8, 120, 40, ShowMap, "MapButton");
         var titleLbl = MkLabel(top, "ことばを紡ぐ恋愛シミュレーション", 18, new Color(1, 1, 1, 1f), 148, 14, 420, 26, TextAnchor.UpperLeft, "GameTitleLabel");
         titleLbl.raycastTarget = false;
         AddOutline(titleLbl, new Color(0, 0, 0, 0.55f), 1.5f);
-        var affPill = MkPanelA(top, new Color(0.08f, 0.08f, 0.14f, 0.88f), 588, 8, 240, 44, 1, 1, "AffectionPill");
+        var affPill = MkPanelA(top, new Color(0.08f, 0.08f, 0.14f, 0.88f), 588, 8, S.statusPillWidth, S.statusPillHeight, 1, 1, "AffectionPill");
         affPill.raycastTarget = false;
-        affectionLabel = MkLabel(affPill.transform, "", 15, new Color(1f, 1f, 1f), 10, 6, 220, 20, TextAnchor.UpperLeft, "AffectionLabel");
+        affectionLabel = MkLabel(affPill.transform, "", S.statusFontSize, new Color(1f, 1f, 1f), 10, 6, S.statusPillWidth - 20f, 20, TextAnchor.UpperLeft, "AffectionLabel");
         affectionLabel.raycastTarget = false;
         AddOutline(affectionLabel, new Color(0, 0, 0, 0.45f), 1f);
-        var affBarBg = MkRect(affPill.transform, new Color(0, 0, 0, 0.45f), 10, 30, 220, 6, "AffectionBarBg");
+        var affBarBg = MkRect(affPill.transform, new Color(0, 0, 0, 0.45f), 10, 30, S.statusPillWidth - 20f, 6, "AffectionBarBg");
         affBarBg.raycastTarget = false;
-        var affFill = MkRect(affPill.transform, new Color(0.45f, 0.9f, 0.55f), 10, 30, 220, 6, "AffectionBarFill");
+        var affFill = MkRect(affPill.transform, new Color(0.45f, 0.9f, 0.55f), 10, 30, S.statusPillWidth - 20f, 6, "AffectionBarFill");
         affFill.raycastTarget = false;
         affFillRt = affFill.rectTransform;
-        var funPill = MkPanelA(top, new Color(0.08f, 0.08f, 0.14f, 0.88f), 836, 8, 240, 44, 1, 1, "FunPill");
+        var funPill = MkPanelA(top, new Color(0.08f, 0.08f, 0.14f, 0.88f), 836, 8, S.statusPillWidth, S.statusPillHeight, 1, 1, "FunPill");
         funPill.raycastTarget = false;
-        funLabel = MkLabel(funPill.transform, "", 15, new Color(1f, 1f, 1f), 10, 6, 220, 20, TextAnchor.UpperLeft, "FunLabel");
+        funLabel = MkLabel(funPill.transform, "", S.statusFontSize, new Color(1f, 1f, 1f), 10, 6, S.statusPillWidth - 20f, 20, TextAnchor.UpperLeft, "FunLabel");
         funLabel.raycastTarget = false;
         AddOutline(funLabel, new Color(0, 0, 0, 0.45f), 1f);
-        var funBarBg = MkRect(funPill.transform, new Color(0, 0, 0, 0.45f), 10, 30, 220, 6, "FunBarBg");
+        var funBarBg = MkRect(funPill.transform, new Color(0, 0, 0, 0.45f), 10, 30, S.statusPillWidth - 20f, 6, "FunBarBg");
         funBarBg.raycastTarget = false;
-        var funFill = MkRect(funPill.transform, new Color(1f, 0.75f, 0.3f), 10, 30, 220, 6, "FunBarFill");
+        var funFill = MkRect(funPill.transform, new Color(1f, 0.75f, 0.3f), 10, 30, S.statusPillWidth - 20f, 6, "FunBarFill");
         funFill.raycastTarget = false;
         funFillRt = funFill.rectTransform;
         MkButtonA(top, "📖 思い出", 15, 1084, 8, 96, 40, ToggleBacklog, 1, 1, "BacklogButton");
+        currentPart = UiPart.None; // v43
 
         BuildTimerBar();
         BuildFrame();
@@ -1239,21 +1276,23 @@ public class MainGame : MonoBehaviour
 
     private void BuildEvalCard()
     {
+        currentPart = UiPart.EvalCard; // v43
         // 右下の「今回の評価」カード（参考画像風）
-        var card = MkPanelA(root, new Color(0.98f, 0.96f, 0.90f, 0.97f), 976, 448, 288, 256, 1, 0, "EvalCard");
+        var card = MkPanelA(root, new Color(0.98f, 0.96f, 0.90f, 0.97f), S.evalCardX, S.evalCardY, S.evalCardWidth, S.evalCardHeight, 1, 0, "EvalCard");
         card.raycastTarget = false;
         var ct = card.transform;
-        var title = MkLabel(ct, "✨ 今回の評価 ✨", 17, new Color(0.35f, 0.28f, 0.15f), 0, 10, 288, 24, TextAnchor.MiddleCenter, "EvalTitle");
+        var title = MkLabel(ct, "✨ 今回の評価 ✨", S.evalTitleFontSize, new Color(0.35f, 0.28f, 0.15f), 0, 10, S.evalCardWidth, 24, TextAnchor.MiddleCenter, "EvalTitle");
         title.raycastTarget = false;
-        evalAffLabel = MkLabel(ct, "♥ 好感度　―", 18, new Color(0.30f, 0.22f, 0.18f), 16, 42, 256, 24, TextAnchor.UpperLeft, "EvalAffLabel");
-        evalFunLabel = MkLabel(ct, "😊 面白さ　―", 18, new Color(0.30f, 0.22f, 0.18f), 16, 70, 256, 24, TextAnchor.UpperLeft, "EvalFunLabel");
-        evalTrustLabel = MkLabel(ct, "🤝 信頼度　―", 18, new Color(0.30f, 0.22f, 0.18f), 16, 98, 256, 24, TextAnchor.UpperLeft, "EvalTrustLabel");
+        evalAffLabel = MkLabel(ct, "♥ 好感度　―", S.evalFontSize, new Color(0.30f, 0.22f, 0.18f), 16, 42, S.evalCardWidth - 32f, 24, TextAnchor.UpperLeft, "EvalAffLabel");
+        evalFunLabel = MkLabel(ct, "😊 面白さ　―", S.evalFontSize, new Color(0.30f, 0.22f, 0.18f), 16, 70, S.evalCardWidth - 32f, 24, TextAnchor.UpperLeft, "EvalFunLabel");
+        evalTrustLabel = MkLabel(ct, "🤝 信頼度　―", S.evalFontSize, new Color(0.30f, 0.22f, 0.18f), 16, 98, S.evalCardWidth - 32f, 24, TextAnchor.UpperLeft, "EvalTrustLabel");
         var miniGo = FindOrNew(ct, "EvalMini");
         SetRect(miniGo.GetComponent<RectTransform>(), 16, 130, 76, 112);
         evalMini = GetOrAdd<RawImage>(miniGo);
         evalMini.raycastTarget = false;
-        resultLabel = MkLabel(ct, "", 13, new Color(0.25f, 0.22f, 0.18f), 104, 130, 168, 120, TextAnchor.UpperLeft, "EvalResultLabel"); // v29: 112→120（カード内 y130+120=250<256）
+        resultLabel = MkLabel(ct, "", S.evalReasonFontSize, new Color(0.25f, 0.22f, 0.18f), 104, 130, S.evalCardWidth - 120f, 120, TextAnchor.UpperLeft, "EvalResultLabel"); // v29: 112→120（カード内 y130+120=250<256）
         resultLabel.resizeTextForBestFit = false; // v23: SetFittedText() が文字量で決める
+        currentPart = UiPart.None; // v43
     }
 
     private void SetTimerVisible(bool v)
@@ -1274,49 +1313,52 @@ public class MainGame : MonoBehaviour
 
         // 左上の吹き出し
         // v23: 初期サイズは2行想定。実行時は LayoutBubble() が文字量に合わせて組み直す。
-        var bubble = MkPanel(pt, new Color(0.98f, 0.96f, 0.90f, 0.97f), 16, 92, 388, 280, "SpeechBubble"); // v29: 初期高さ212→280
+        currentPart = UiPart.Bubble; // v43
+        var bubble = MkPanel(pt, new Color(0.98f, 0.96f, 0.90f, 0.97f), S.bubbleX, S.bubbleY, S.bubbleWidth, 280, "SpeechBubble"); // v29: 初期高さ212→280
         bubble.raycastTarget = false;
         bubblePanel = bubble;
-        nameLabel = MkLabel(pt, "", 24, new Color(0.25f, 0.45f, 0.25f), 32, 102, 356, 40, TextAnchor.UpperLeft, "NameLabel"); // v29: 28→40
+        nameLabel = MkLabel(pt, "", S.nameFontSize, new Color(0.25f, 0.45f, 0.25f), S.bubbleX + S.bubblePadding, 102, S.bubbleWidth - 2f * S.bubblePadding, S.nameHeight, TextAnchor.UpperLeft, "NameLabel"); // v29: 28→40
         AddOutline(nameLabel, new Color(1, 1, 1, 0.55f), 1f);
-        personalityLabel = MkLabel(pt, "", 13, new Color(0.32f, 0.28f, 0.22f), 32, 132, 356, 48, TextAnchor.UpperLeft, "PersonalityLabel"); // v29: 32→48
+        personalityLabel = MkLabel(pt, "", S.personalityFontSize, new Color(0.32f, 0.28f, 0.22f), S.bubbleX + S.bubblePadding, 132, S.bubbleWidth - 2f * S.bubblePadding, 48, TextAnchor.UpperLeft, "PersonalityLabel"); // v29: 32→48
         personalityLabel.resizeTextForBestFit = false;
-        dialogueLabel = MkLabel(pt, "", 22, new Color(0.22f, 0.18f, 0.14f), 32, 168, 356, 150, TextAnchor.UpperLeft, "DialogueLabel"); // v29: 92→150
+        dialogueLabel = MkLabel(pt, "", S.dialogueFontSize, S.textColor, S.bubbleX + S.bubblePadding, 168, S.bubbleWidth - 2f * S.bubblePadding, 150, TextAnchor.UpperLeft, "DialogueLabel"); // v29: 92→150
         dialogueLabel.resizeTextForBestFit = false;
         AddShadowFx(dialogueLabel, new Color(0, 0, 0, 0.15f), 1f);
-        nextButton = MkButton(pt, "つぎへ ▼", 16, 216, 264, 128, 36, OnNext, "NextButton");
+        nextButton = MkButton(pt, "つぎへ ▼", S.nextButtonFontSize, 216, 264, S.nextButtonWidth, S.nextButtonHeight, OnNext, "NextButton");
         DedupeButton("NextButton", nextButton); // v42: 2個目の「つぎへ」を残さない
 
         // 選択欄: 右の発言パネル＋下の単語パレット（参考画像の構成）
         askGroup = FindOrNew(pt, "AskGroup");
         SetRectStretch(askGroup.GetComponent<RectTransform>(), 0, 0, 0, 0);
         var at = askGroup.transform;
-        var sayPanel = MkPanelA(at, new Color(0.10f, 0.11f, 0.18f, 0.96f), 800, 92, 464, 340, 1, 1, "SayPanel");
+        currentPart = UiPart.AskPanel; // v43
+        var sayPanel = MkPanelA(at, new Color(0.10f, 0.11f, 0.18f, 0.96f), S.askPanelX, S.askPanelY, S.askPanelWidth, S.askPanelHeight, 1, 1, "SayPanel");
         sayPanelImg = sayPanel;
         sayPanel.raycastTarget = false;
         var sayTitle = MkLabelA(at, "✏ あなたの発言", 16, new Color(0.95f, 0.96f, 1f), 820, 106, 300, 28, 1, 1, TextAnchor.UpperLeft, "SayTitleLabel"); // v29: 20→28
         sayTitle.color = new Color(0.95f, 0.96f, 1f); // v25: シーン再利用時も色を直す
-        var chipsBg = MkRectA(at, new Color(0, 0, 0, 0.20f), 816, 130, 432, 82, 1, 1, "ChipsBg");
+        var chipsBg = MkRectA(at, new Color(0, 0, 0, 0.20f), 816, 130, S.chipsAreaWidth + 8f, S.chipsAreaHeight + 8f, 1, 1, "ChipsBg");
         chipsBg.raycastTarget = false;
-        chipsGroup = SetRectA(FindOrNew(at, "Chips").GetComponent<RectTransform>(), 1, 1, AnchorX(1, 820, 424), AnchorY(1, 134, 74), 424, 74);
+        chipsGroup = SetRectA(FindOrNew(at, "Chips").GetComponent<RectTransform>(), 1, 1, AnchorX(1, 820, S.chipsAreaWidth), AnchorY(1, 134, S.chipsAreaHeight), S.chipsAreaWidth, S.chipsAreaHeight);
         LightButton(MkButtonA(at, "◀", 15, 820, 216, 40, 30, () => MoveChip(-1), 1, 1, "ChipPrevButton"));
         LightButton(MkButtonA(at, "▶", 15, 864, 216, 40, 30, () => MoveChip(1), 1, 1, "ChipNextButton"));
         LightButton(MkButtonA(at, "削除", 15, 908, 216, 64, 30, DeleteChip, 1, 1, "ChipDeleteButton"));
         LightButton(MkButtonA(at, "↩ 一つ戻す", 14, 976, 216, 118, 30, UndoLast, 1, 1, "ChipUndoButton"));
         LightButton(MkButtonA(at, "全解除", 15, 1098, 216, 146, 30, ClearSelected, 1, 1, "ChipClearButton"));
-        var sentenceBg = MkRectA(at, new Color(1, 1, 1, 0.08f), 816, 248, 432, 96, 1, 1, "SentenceBg"); // v29: 64→96
+        var sentenceBg = MkRectA(at, new Color(1, 1, 1, 0.08f), 816, 248, S.chipsAreaWidth + 8f, 96, 1, 1, "SentenceBg"); // v29: 64→96
         sentenceBgImg = sentenceBg;
         sentenceBg.raycastTarget = false;
-        sentenceLabel = MkLabelA(at, "（まだ何も選んでいません）", 22, new Color(0.9f, 0.97f, 1f), 820, 252, 424, 84, 1, 1, TextAnchor.UpperLeft, "SentenceLabel"); // v29: 56→84
+        sentenceLabel = MkLabelA(at, "（まだ何も選んでいません）", S.sentenceFontSize, new Color(0.9f, 0.97f, 1f), 820, 252, S.chipsAreaWidth, 84, 1, 1, TextAnchor.UpperLeft, "SentenceLabel"); // v29: 56→84
         sentenceLabel.resizeTextForBestFit = false; // v23: LayoutSentence() が文字量で決める
         AddOutline(sentenceLabel, new Color(0, 0, 0, 0.5f), 1f);
-        speakButton = MkButtonA(at, "✨ 発言する ▶", 24, 820, 320, 424, 54, () => DoSpeak(false), 1, 1, "SpeakButton");
+        speakButton = MkButtonA(at, "✨ 発言する ▶", S.speakButtonFontSize, 820, 320, S.speakButtonWidth, S.speakButtonHeight, () => DoSpeak(false), 1, 1, "SpeakButton");
         speakButton.GetComponent<Image>().color = new Color(0.20f, 0.42f, 0.24f); // v25: 色だけはシーンでも上書きする（白文字のコントラストのため。位置・大きさは変えない）
-        var palPanel = MkPanelA(at, new Color(0.98f, 0.96f, 0.90f, 0.97f), 16, 448, 944, 256, 0, 0, "PalettePanel");
+        currentPart = UiPart.Palette; // v43
+        var palPanel = MkPanelA(at, new Color(0.98f, 0.96f, 0.90f, 0.97f), S.paletteX, S.paletteY, S.paletteWidth, S.paletteHeight, 0, 0, "PalettePanel");
         palPanel.raycastTarget = false;
-        tabsArea = SetRectForce(FindOrNew(at, "Tabs").GetComponent<RectTransform>(), 32, 512, 690, 52); // v41: 検索バーを高くしたぶん下へ（強制）
-        BuildSearchField(at, 32, 450, 540, 56); // v41: 検索バーをさらに高く（v40: 42→56）
-        paletteArea = SetRectForce(FindOrNew(at, "Palette").GetComponent<RectTransform>(), 32, 570, 912, 94); // v41: 検索バーを高くしたぶん開始位置を下へ
+        tabsArea = SetRectForce(FindOrNew(at, "Tabs").GetComponent<RectTransform>(), S.paletteX + 16f, S.tabAreaY, S.tabAreaWidth, S.tabAreaHeight); // v41: 検索バーを高くしたぶん下へ（強制）
+        BuildSearchField(at, S.paletteX + 16f, S.paletteY + 2f, S.searchFieldWidth, S.searchBarHeight); // v41: 検索バーをさらに高く（v40: 42→56）
+        paletteArea = SetRectForce(FindOrNew(at, "Palette").GetComponent<RectTransform>(), S.paletteX + 16f, S.paletteGridY, S.paletteGridWidth, S.paletteGridHeight); // v41: 検索バーを高くしたぶん開始位置を下へ
         var hint = MkLabelA(at, "ⓘ 単語を選んで、自由に文章を作りましょう！", 14, new Color(0.32f, 0.28f, 0.22f), 32, 668, 700, 28, 0, 0, TextAnchor.UpperLeft, "PaletteHintLabel"); // v29: 20→28
         hint.color = new Color(0.32f, 0.28f, 0.22f); // v25: シーン再利用時も色を直す
         hint.raycastTarget = false;
@@ -1327,6 +1369,7 @@ public class MainGame : MonoBehaviour
         palettePageLabel.raycastTarget = false;
         LightButton(MkButtonA(at, "▶", 14, 864, 664, 36, 24, () => ChangePalettePage(1), 0, 0, "PaletteNextButton"));
         askGroup.SetActive(false);
+        currentPart = UiPart.None; // v43
     }
 
     private void BuildSearchField(Transform parent, float x, float y, float w, float h)
@@ -1341,9 +1384,9 @@ public class MainGame : MonoBehaviour
         img.type = Image.Type.Sliced;
         img.color = new Color(1f, 1f, 1f, 0.95f);
         var field = GetOrAdd<InputField>(go);
-        var textComp = MkLabel(go.transform, "", 22, new Color(0.25f, 0.22f, 0.18f), 10, 0, w - 16, h, TextAnchor.MiddleLeft, "SearchText");
+        var textComp = MkLabel(go.transform, "", S.searchFontSize, new Color(0.25f, 0.22f, 0.18f), 10, 0, w - 16, h, TextAnchor.MiddleLeft, "SearchText");
         textComp.supportRichText = false;
-        var ph = MkLabel(go.transform, "✏ 打つと単語に変換", 18, new Color(0.35f, 0.32f, 0.28f), 10, 0, w - 16, h, TextAnchor.MiddleLeft, "SearchPlaceholder");
+        var ph = MkLabel(go.transform, "✏ 打つと単語に変換", S.searchPlaceholderFontSize, new Color(0.35f, 0.32f, 0.28f), 10, 0, w - 16, h, TextAnchor.MiddleLeft, "SearchPlaceholder");
         ph.color = new Color(0.35f, 0.32f, 0.28f); // v25: シーン再利用時も色を直す
         field.textComponent = textComp;
         field.placeholder = ph;
@@ -1352,12 +1395,12 @@ public class MainGame : MonoBehaviour
         // 案1「打って変換」: Enterで入力を終えたら、打った文字を単語に変換して文に加える
         field.onEndEdit.AddListener((string s) => ConvertSearchToWords());
         // v40: ボタンは入力欄の下ではなく右隣に、入力欄と同じ高さで大きく置く（位置は強制）
-        var convB = MkButtonA(parent, "⌨ 単語にする", 16, x + w + 8, y, 178, h, () => ConvertSearchToWords(), 0, 0, "SearchConvertButton");
+        var convB = MkButtonA(parent, "⌨ 単語にする", S.searchButtonFontSize, x + w + 8, y, S.searchButtonWidth, h, () => ConvertSearchToWords(), 0, 0, "SearchConvertButton");
         LightButton(convB);
-        SetRectForce(convB.GetComponent<RectTransform>(), x + w + 8, y, 178, h);
-        var freeB = MkButtonA(parent, "そのまま使う", 16, x + w + 194, y, 178, h, () => AddFreeWord(), 0, 0, "SearchFreeButton");
+        SetRectForce(convB.GetComponent<RectTransform>(), x + w + 8, y, S.searchButtonWidth, h);
+        var freeB = MkButtonA(parent, "そのまま使う", S.searchButtonFontSize, x + w + 8 + S.searchButtonWidth + 8, y, S.searchButtonWidth, h, () => AddFreeWord(), 0, 0, "SearchFreeButton");
         LightButton(freeB);
-        SetRectForce(freeB.GetComponent<RectTransform>(), x + w + 194, y, 178, h);
+        SetRectForce(freeB.GetComponent<RectTransform>(), x + w + 8 + S.searchButtonWidth + 8, y, S.searchButtonWidth, h);
     }
 
     // 打った文字を語彙の単語列に変換して、発言のチップとして追加する。
@@ -1616,8 +1659,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v42 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v42 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v43 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v43 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -1756,8 +1799,8 @@ public class MainGame : MonoBehaviour
         portraitImg.texture = tex;
         if (evalMini != null) evalMini.texture = tex;
         if (tex == null) return;
-        // v23: 幅上限320 (was 380) で発言パネルの下に潜らないように。高さ上限は652 (PortraitY 60分)
-        float scale = Mathf.Min(320f / tex.width, 652f / tex.height);
+        // v23: 幅上限で発言パネルの下に潜らないように。高さ上限は portraitHeight
+        float scale = Mathf.Min(S.portraitMaxWidth / tex.width, S.portraitHeight / tex.height); // v43: UiSettings
         portraitImg.rectTransform.sizeDelta = new Vector2(tex.width * scale, tex.height * scale);
         portraitImg.rectTransform.anchoredPosition = Vector2.zero;
         portraitImg.rectTransform.localScale = Vector3.one;
@@ -1775,9 +1818,9 @@ public class MainGame : MonoBehaviour
         affectionLabel.color = Color.white; // v25: シーン再利用時も白文字に
         funLabel.color = Color.white;
         affectionLabel.text = "♥ 好感度 " + aff + "/100";
-        if (affFillRt != null) affFillRt.sizeDelta = new Vector2(220f * Mathf.Clamp01(aff / 100f), 6);
+        if (affFillRt != null) affFillRt.sizeDelta = new Vector2((S.statusPillWidth - 20f) * Mathf.Clamp01(aff / 100f), 6); // v43
         if (funLabel != null) funLabel.text = "😊 面白さ " + FunOf(cid) + "/100";
-        if (funFillRt != null) funFillRt.sizeDelta = new Vector2(220f * Mathf.Clamp01(FunOf(cid) / 100f), 6);
+        if (funFillRt != null) funFillRt.sizeDelta = new Vector2((S.statusPillWidth - 20f) * Mathf.Clamp01(FunOf(cid) / 100f), 6); // v43
     }
 
     private void StartStory()
@@ -2450,8 +2493,8 @@ public class MainGame : MonoBehaviour
             string catId = def.Key;
             float tw = def.Value.Length * 18f + 28f;
             // タブが横に収まらない場合は2行目に折り返す（検索欄と重ねない）
-            if (x > 0f && x + tw > 690f) { x = 0f; ty += 27f; }
-            var tab = MkButton(tabsArea, def.Value, 15, x, ty, tw, 25, () =>
+            if (x > 0f && x + tw > S.tabAreaWidth) { x = 0f; ty += S.tabButtonHeight + 2f; } // v43
+            var tab = MkButton(tabsArea, def.Value, S.tabFontSize, x, ty, tw, S.tabButtonHeight, () =>
             {
                 activeCategory = catId;
                 palettePage = 0;
@@ -2541,7 +2584,7 @@ public class MainGame : MonoBehaviour
         else if (!paletteGroups.TryGetValue(activeCategory, out items)) return;
         // 1ページは最大18語（6列×3行）。v40で検索バーを最上段に置いたぶん行数を
         // 4→3にし、単語ボタンと文字の大きさは従来通り保つ。超えた分はページ送りで表示する。
-        const int pageSize = 18;
+        int pageSize = S.paletteColumns * S.paletteRows; // v43: UiSettings（初期値 6列×3行 = 18）
         int pageCount = Mathf.Max(1, Mathf.CeilToInt(items.Count / (float)pageSize));
         palettePage = Mathf.Clamp(palettePage, 0, pageCount - 1);
         if (palettePageLabel != null)
@@ -2564,13 +2607,13 @@ public class MainGame : MonoBehaviour
         }
         paletteButtons.Clear();
         int n = items.Count;
-        int cols = n <= 2 ? Math.Max(1, n) : (n <= 6 ? 3 : 6);
+        int cols = n <= 2 ? Math.Max(1, n) : (n <= 6 ? 3 : S.paletteColumns); // v43
         int rows = Mathf.Max(1, Mathf.CeilToInt(n / (float)cols));
         var paSize = ((RectTransform)paletteArea).sizeDelta;
         float cellW = paSize.x / cols;
         float cellH = Mathf.Min(44f, paSize.y / rows);
         float bh = Mathf.Max(24f, cellH - 6f);
-        int wordFont = bh >= 36f ? 20 : (bh >= 28f ? 17 : 15);
+        int wordFont = bh >= 36f ? 20 : (bh >= 28f ? 17 : S.wordButtonFontSize); // v43
         // ボタン幅は全てそろえ、間隔を均一にする
         float bw = Mathf.Min(cellW - 10f, 300f);
         for (int idx = 0; idx < n; idx++)
@@ -2736,7 +2779,7 @@ public class MainGame : MonoBehaviour
             var dl = del.GetComponentInChildren<Text>();
             if (dl != null) dl.color = new Color(0.40f, 0.38f, 0.35f); // v26: 白いチップの上で見える濃い色に
             x += cw + 6f;
-            if (x > 424f && i + 1 < selected.Count)
+            if (x > S.chipsAreaWidth && i + 1 < selected.Count) // v43
             {
                 x = 0f;
                 y += pitch;
