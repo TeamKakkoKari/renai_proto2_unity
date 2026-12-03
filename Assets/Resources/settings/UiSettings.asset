@@ -1,0 +1,86 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 82aa1c8a4e974726ba89e2f425b87ba9, type: 3}
+  m_Name: UiSettings
+  m_EditorClassIdentifier: 
+  referenceWidth: 1280
+  referenceHeight: 720
+  bubbleX: 16
+  bubbleY: 92
+  bubbleWidth: 388
+  bubblePadding: 16
+  bubbleTopPadding: 12
+  nameFontSize: 24
+  nameHeight: 40
+  personalityFontSize: 13
+  personalityMinFontSize: 10
+  dialogueFontSize: 22
+  dialogueMinFontSize: 13
+  nextButtonWidth: 128
+  nextButtonHeight: 36
+  nextButtonFontSize: 16
+  bubbleLocked: 0
+  portraitX: 450
+  portraitY: 60
+  portraitWidth: 380
+  portraitHeight: 652
+  portraitMaxWidth: 320
+  portraitLocked: 0
+  topBarHeight: 60
+  statusPillWidth: 240
+  statusPillHeight: 44
+  statusFontSize: 15
+  topBarLocked: 0
+  askPanelX: 800
+  askPanelY: 92
+  askPanelWidth: 464
+  askPanelHeight: 340
+  chipsAreaWidth: 424
+  chipsAreaHeight: 74
+  sentenceFontSize: 22
+  speakButtonWidth: 424
+  speakButtonHeight: 54
+  speakButtonFontSize: 24
+  askPanelLocked: 0
+  paletteX: 16
+  paletteY: 448
+  paletteWidth: 944
+  paletteHeight: 256
+  searchBarHeight: 56
+  searchFieldWidth: 540
+  searchFontSize: 22
+  searchPlaceholderFontSize: 18
+  searchButtonWidth: 178
+  searchButtonFontSize: 16
+  tabAreaY: 512
+  tabAreaWidth: 690
+  tabAreaHeight: 52
+  tabButtonHeight: 25
+  tabFontSize: 15
+  paletteGridY: 570
+  paletteGridWidth: 912
+  paletteGridHeight: 94
+  paletteColumns: 6
+  paletteRows: 3
+  wordButtonFontSize: 15
+  paletteLocked: 0
+  evalCardX: 976
+  evalCardY: 448
+  evalCardWidth: 288
+  evalCardHeight: 256
+  evalTitleFontSize: 17
+  evalFontSize: 18
+  evalReasonFontSize: 13
+  evalCardLocked: 0
+  baseFont: {fileID: 0}
+  textColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
+  buttonTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
