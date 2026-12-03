@@ -5,10 +5,13 @@ using UnityEditor;
 using UnityEngine;
 
 // v46: データ編集ツール第1段階。「RenaiProto2 > データ編集」ウィンドウ。
+// v47: 第2段階として評価シミュレータ（タブ4）を追加。シミュレータは
+// evaluation.json と stories.json も読み込むが、書き込みは一切しない。
 // 対象は characters.json と words.json の3タブ:
 //   タブ1 キャラ・質問（基本情報＋質問の編集）
 //   タブ2 反応セリフ（キャラ×反応キー10種）
 //   タブ3 単語辞書（176語の一覧・検索・追加・編集）
+//   タブ4 シミュレータ（ゲーム本体と同じ計算で発言を評価する）
 // 編集はメモリ上で行い、「保存」ボタンで一括書き出しする。
 // 保存時は DataValidator のチェックを通ったものだけを書き出し、
 // 書き出し前に DataBackups/ へ自動バックアップする（DataEditorCore 参照）。
@@ -22,6 +25,8 @@ public class DataEditorWindow : EditorWindow
     private Dictionary<string, object> charactersRoot;
     private Dictionary<string, object> wordsRoot;
     private Dictionary<string, object> stagesRoot;
+    private Dictionary<string, object> evalRoot;
+    private Dictionary<string, object> storiesRoot;
     private List<string> knownTags = new List<string>();
     private bool loaded;
     private bool dirty;
@@ -39,7 +44,7 @@ public class DataEditorWindow : EditorWindow
     private Vector2 wordListScroll;
     private Vector2 multiSelectScroll;
 
-    private static readonly string[] TabNames = { "キャラ・質問", "反応セリフ", "単語辞書" };
+    private static readonly string[] TabNames = { "キャラ・質問", "反応セリフ", "単語辞書", "シミュレータ" };
     private static readonly string[] PolarityValues = { "positive", "negative", "any" };
     private static readonly string[] PolarityLabels = { "肯定 (positive)", "否定 (negative)", "どちらでも (any)" };
 
@@ -78,6 +83,8 @@ public class DataEditorWindow : EditorWindow
             charactersRoot = ReadJson("characters.json");
             wordsRoot = ReadJson("words.json");
             stagesRoot = ReadJson("stages.json");
+            evalRoot = ReadJson("evaluation.json");
+            storiesRoot = ReadJson("stories.json");
             knownTags = DataSets.CollectKnownTags(charactersRoot, wordsRoot);
             loaded = true;
             dirty = false;
@@ -106,7 +113,7 @@ public class DataEditorWindow : EditorWindow
 
     private void OnGUI()
     {
-        EditorGUILayout.LabelField("データ編集（第1段階：キャラ・質問／反応セリフ／単語辞書）", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("データ編集（第2段階：編集3タブ＋評価シミュレータ）", EditorStyles.boldLabel);
         if (!loaded)
         {
             EditorGUILayout.HelpBox("データを読み込めませんでした: " + loadError, MessageType.Error);
@@ -138,7 +145,8 @@ public class DataEditorWindow : EditorWindow
         scroll = EditorGUILayout.BeginScrollView(scroll);
         if (tabIndex == 0) DrawCharacterTab();
         else if (tabIndex == 1) DrawReactionTab();
-        else DrawWordTab();
+        else if (tabIndex == 2) DrawWordTab();
+        else DrawSimulatorTab();
         EditorGUILayout.EndScrollView();
     }
 
@@ -457,6 +465,256 @@ public class DataEditorWindow : EditorWindow
         }
         EditorGUILayout.EndVertical();
         EditorGUILayout.EndHorizontal();
+    }
+
+    // ---------- タブ4: 評価シミュレータ ----------
+
+    private int simCharIndex;
+    private int simQuestionIndex;
+    private int simAffection;
+    private int simTrust;
+    private int simFun;
+    private string simSearch = "";
+    private string simConvertText = "";
+    private string simConvertNote = "";
+    private List<Dictionary<string, object>> simTokens = new List<Dictionary<string, object>>();
+    private bool simHasResult;
+    private Dictionary<string, object> simEvalResult;
+    private SentenceAnalyzer.Analysis simAnalysis;
+    private ReactionResolver.Outcome simOutcome;
+    private Vector2 simWordScroll;
+
+    private Dictionary<string, object> SimChar()
+    {
+        var chars = DataSets.CharList(charactersRoot);
+        if (chars.Count == 0) return null;
+        if (simCharIndex < 0 || simCharIndex >= chars.Count) simCharIndex = 0;
+        return chars[simCharIndex] as Dictionary<string, object>;
+    }
+
+    private void DrawSimulatorTab()
+    {
+        EditorGUILayout.LabelField("ゲーム本体と同じ計算（Evaluator／SentenceAnalyzer／ReactionResolver）で発言を評価します。", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("このウィンドウで編集中のデータ（未保存分を含みます）を使って計算します。データファイルへの書き込みはしません。");
+
+        var chars = DataSets.CharList(charactersRoot);
+        var names = new string[chars.Count];
+        for (int i = 0; i < chars.Count; i++)
+        {
+            var c = chars[i] as Dictionary<string, object>;
+            names[i] = J.GetStr(c, "name") + "（" + J.GetStr(c, "id") + "）";
+        }
+        PopupSelect("キャラ", simCharIndex, names, v => { simCharIndex = v; simQuestionIndex = 0; simHasResult = false; });
+        var ch = SimChar();
+        if (ch == null) { EditorGUILayout.LabelField("キャラがありません"); return; }
+
+        var questions = J.GetList(ch, "questions");
+        var qlabels = new string[questions.Count];
+        for (int i = 0; i < questions.Count; i++)
+        {
+            var q = questions[i] as Dictionary<string, object>;
+            string t = J.GetStr(q, "text");
+            qlabels[i] = "Q" + (i + 1) + ": " + (t.Length > 28 ? t.Substring(0, 28) + "…" : t);
+        }
+        PopupSelect("質問", simQuestionIndex, qlabels, v => { simQuestionIndex = v; simHasResult = false; });
+        if (questions.Count == 0) return;
+        if (simQuestionIndex < 0 || simQuestionIndex >= questions.Count) simQuestionIndex = 0;
+
+        simAffection = EditorGUILayout.IntField("現在の好感度（-20〜100）", simAffection);
+        simTrust = EditorGUILayout.IntField("現在の信頼度（0〜100）", simTrust);
+        simFun = EditorGUILayout.IntField("現在の面白さ（0〜100）", simFun);
+
+        EditorGUILayout.Space(8);
+        EditorGUILayout.LabelField("文の組み立て", EditorStyles.boldLabel);
+        var texts = new List<string>();
+        foreach (var tk in simTokens) texts.Add(J.GetStr(tk, "text"));
+        EditorGUILayout.LabelField("文: " + (texts.Count > 0 ? "「" + string.Join("", texts.ToArray()) + "」" : "（無言）"));
+        int removeIndex = -1;
+        int col = 0;
+        EditorGUILayout.BeginHorizontal();
+        for (int i = 0; i < simTokens.Count; i++)
+        {
+            string label = J.GetStr(simTokens[i], "text") + (J.GetStr(simTokens[i], "category") == "free" ? "（自由）" : "") + " ✕";
+            if (GUILayout.Button(label, GUILayout.Width(150))) removeIndex = i;
+            col++;
+            if (col % 4 == 0) { EditorGUILayout.EndHorizontal(); EditorGUILayout.BeginHorizontal(); }
+        }
+        EditorGUILayout.EndHorizontal();
+        if (removeIndex >= 0) { simTokens.RemoveAt(removeIndex); simHasResult = false; }
+        if (simTokens.Count > 0 && GUILayout.Button("全ての単語を外す", GUILayout.Width(160))) { simTokens.Clear(); simHasResult = false; }
+
+        EditorGUILayout.Space(6);
+        simSearch = EditorGUILayout.TextField("単語検索（表記・読み仮名）", simSearch);
+        var candidates = SimCandidates();
+        simWordScroll = EditorGUILayout.BeginScrollView(simWordScroll, GUILayout.Height(120));
+        col = 0;
+        EditorGUILayout.BeginHorizontal();
+        foreach (var cand in candidates)
+        {
+            if (GUILayout.Button(J.GetStr(cand, "text"), GUILayout.Width(150))) { simTokens.Add(cand); simHasResult = false; }
+            col++;
+            if (col % 4 == 0) { EditorGUILayout.EndHorizontal(); EditorGUILayout.BeginHorizontal(); }
+        }
+        EditorGUILayout.EndHorizontal();
+        EditorGUILayout.EndScrollView();
+
+        EditorGUILayout.Space(6);
+        simConvertText = EditorGUILayout.TextField("打って変換する文章", simConvertText);
+        EditorGUILayout.BeginHorizontal();
+        if (GUILayout.Button("⌨ 打って変換", GUILayout.Width(140))) SimConvert();
+        if (GUILayout.Button("そのまま使う（自由ワード）", GUILayout.Width(200))) SimAddFree();
+        EditorGUILayout.EndHorizontal();
+        if (simConvertNote != "") EditorGUILayout.LabelField(simConvertNote);
+
+        EditorGUILayout.Space(8);
+        if (GUILayout.Button("▶ 評価する", GUILayout.Width(160))) RunSimulator(ch, questions[simQuestionIndex] as Dictionary<string, object>);
+
+        if (simHasResult && simOutcome != null) DrawSimulatorResult(ch);
+    }
+
+    private List<Dictionary<string, object>> SimCandidates()
+    {
+        var words = DataSets.WordList(wordsRoot);
+        var result = new List<Dictionary<string, object>>();
+        if (simSearch == "")
+        {
+            foreach (var o in words)
+            {
+                var w = o as Dictionary<string, object>;
+                if (w != null) result.Add(w);
+                if (result.Count >= 24) break;
+            }
+            return result;
+        }
+        foreach (var w in WordSegmenter.Suggest(simSearch, words, 8)) result.Add(w);
+        foreach (var o in words)
+        {
+            var w = o as Dictionary<string, object>;
+            if (w == null || result.Contains(w)) continue;
+            if (J.GetStr(w, "text").Contains(simSearch) || J.GetStr(w, "reading").Contains(simSearch)) result.Add(w);
+            if (result.Count >= 24) break;
+        }
+        return result;
+    }
+
+    private void SimConvert()
+    {
+        if (simConvertText == "") return;
+        string unmatched;
+        var seg = WordSegmenter.Segment(simConvertText, DataSets.WordList(wordsRoot), out unmatched);
+        foreach (var w in seg) simTokens.Add(w);
+        if (unmatched != "")
+        {
+            simConvertText = unmatched;
+            simConvertNote = "変換できなかった部分: 「" + unmatched + "」（単語検索で探すか、「そのまま使う」で自由ワードにできます）";
+        }
+        else
+        {
+            simConvertText = "";
+            simConvertNote = seg.Count > 0 ? "変換しました: " + seg.Count + " 語" : "変換できる単語がありませんでした";
+        }
+        simHasResult = false;
+    }
+
+    private void SimAddFree()
+    {
+        string s = simConvertText ?? "";
+        s = s.Replace(" ", "").Replace("　", "").Replace("、", "").Replace("。", "")
+             .Replace("\"", "").Replace("\\", "");
+        if (s.Length == 0) { simConvertNote = "自由ワードにする文章が入力されていません"; return; }
+        if (s.Length > 12) s = s.Substring(0, 12);
+        var w = new Dictionary<string, object>();
+        w["text"] = s;
+        w["category"] = "free";
+        w["tags"] = new List<object>();
+        simTokens.Add(w);
+        simConvertText = "";
+        simConvertNote = "自由ワード「" + s + "」を追加しました（本編では聞き返しになります）";
+        simHasResult = false;
+    }
+
+    private void RunSimulator(Dictionary<string, object> ch, Dictionary<string, object> question)
+    {
+        if (ch == null || question == null) return;
+        var cfg = J.GetDict(evalRoot, "scores");
+        simEvalResult = Evaluator.Evaluate(simTokens, ch, question, cfg);
+        simAnalysis = SentenceAnalyzer.Analyze(simTokens, ch, question, cfg, simAffection, simEvalResult);
+        simOutcome = ReactionResolver.Resolve(simTokens, simEvalResult, simAnalysis, simAffection);
+        simHasResult = true;
+    }
+
+    private void DrawSimulatorResult(Dictionary<string, object> ch)
+    {
+        var o = simOutcome;
+        EditorGUILayout.Space(10);
+        EditorGUILayout.LabelField("評価結果", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("Evaluator スコア: " + J.GetInt(simEvalResult, "score"));
+        var reasons = simEvalResult["reasons"] as List<string> ?? new List<string>();
+        foreach (var r in reasons) EditorGUILayout.LabelField("・" + r);
+        EditorGUILayout.LabelField("文章解析: " + simAnalysis.Summary());
+        EditorGUILayout.LabelField("解析補正: " + Signed(simAnalysis.modifier));
+        EditorGUILayout.LabelField("最終delta: " + Signed(o.delta) + "　→　好感度 " + simAffection + " → " + ClampInt(simAffection + o.delta, -20, 100));
+        int rk = Array.IndexOf(DataValidator.ReactionKeys, o.reactionKey);
+        string rkLabel = rk >= 0 ? ReactionLabels[rk] : o.reactionKey;
+        EditorGUILayout.LabelField("段位キー: " + o.key + "　／　反応キー: " + rkLabel + "（" + o.reactionKey + "）");
+        EditorGUILayout.LabelField("信頼度: " + Signed(o.trustDelta) + "　→　" + simTrust + " → " + ClampInt(simTrust + o.trustDelta, 0, 100));
+        EditorGUILayout.LabelField("面白さ: " + Signed(o.funDelta) + "　→　" + simFun + " → " + ClampInt(simFun + o.funDelta, 0, 100));
+        if (o.unknownWord != "")
+            EditorGUILayout.LabelField("知らない言葉「" + o.unknownWord + "」が含まれます。本編では聞き返しになり、教えるパネルが出ます。");
+
+        string fog = FindFlagOnGood(J.GetStr(ch, "id"), simQuestionIndex);
+        if (fog != "")
+        {
+            var story = J.GetDict(J.GetDict(storiesRoot, "stories"), J.GetStr(ch, "id"));
+            string flagLabel = J.GetStr(J.GetDict(story, "flag_labels"), fog);
+            string name = flagLabel != "" ? fog + "（" + flagLabel + "）" : fog;
+            EditorGUILayout.LabelField("flag_on_good「" + name + "」: " + (o.flagReached ? "立ちます" : "立ちません") + "（立つ条件: 評価が great/good で、文が崩れず、話題が合っていて、知らない言葉が無いこと）");
+        }
+
+        EditorGUILayout.Space(6);
+        EditorGUILayout.LabelField("表示される反応セリフ（本編では発言回数でローテーションします）", EditorStyles.boldLabel);
+        var reactions = J.GetDict(ch, "reactions");
+        var lines = J.GetList(reactions, o.reactionKey);
+        if (lines.Count == 0) EditorGUILayout.LabelField("（この反応キーのセリフは未登録です）");
+        foreach (var line in lines) EditorGUILayout.LabelField("「" + J.Str(line, "") + "」");
+    }
+
+    private string FindFlagOnGood(string charId, int questionIndex)
+    {
+        if (storiesRoot == null) return "";
+        var story = J.GetDict(J.GetDict(storiesRoot, "stories"), charId);
+        if (story.Count == 0) return "";
+        foreach (var phaseObj in J.GetList(story, "phases"))
+        {
+            var phase = phaseObj as Dictionary<string, object>;
+            if (phase == null) continue;
+            string f = FindFlagInBeats(J.GetList(phase, "beats"), questionIndex);
+            if (f != "") return f;
+        }
+        return FindFlagInBeats(J.GetList(story, "beats"), questionIndex);
+    }
+
+    private static string FindFlagInBeats(List<object> beats, int questionIndex)
+    {
+        foreach (var b in beats)
+        {
+            var beat = b as Dictionary<string, object>;
+            if (beat == null || !beat.ContainsKey("question_index")) continue;
+            if (J.GetInt(beat, "question_index") != questionIndex) continue;
+            string f = J.GetStr(beat, "flag_on_good");
+            if (f != "") return f;
+        }
+        return "";
+    }
+
+    private static string Signed(int v)
+    {
+        return v >= 0 ? "+" + v : v.ToString();
+    }
+
+    private static int ClampInt(int v, int min, int max)
+    {
+        return v < min ? min : (v > max ? max : v);
     }
 
     // ---------- 保存・チェック ----------

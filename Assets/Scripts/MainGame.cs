@@ -1659,8 +1659,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v46 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v46 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v47 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v47 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -2828,31 +2828,18 @@ public class MainGame : MonoBehaviour
         // v10: 助詞による文章解析（関係・解釈・理解度）。好感度とは独立に判定し、
         // 補正は解釈の内容に対してのみ小さく加える
         var ana = SentenceAnalyzer.Analyze(selected, currentChar, activeQuestion, evalCfg, AffectionOf(cid), res);
-        int delta = J.GetInt(res, "score") + ana.modifier;
-        // 好感度対策: すでにマイナスの相手は、さらに大きくは下がりにくい（掘り下げ防止）
-        if (delta < 0 && AffectionOf(cid) < 0) delta = delta / 2;
+        // v47: 反応決定の純粋計算は ReactionResolver に共通化した
+        // （データ編集ツールの評価シミュレータと同一の計算を使うため）。
+        // ここでは結果を受け取ってステータスへ反映し、保存するだけ。
+        var outcome = ReactionResolver.Resolve(selected, res, ana, AffectionOf(cid));
+        int delta = outcome.delta;
         affection[cid] = Mathf.Clamp(AffectionOf(cid) + delta, -20, 100);
         SaveAffection();
         turnCount++;
         phase = "reaction";
-        string key = Evaluator.ReactionKey(delta);
-        bool confused = J.GetBool(res, "confused");
-        bool offtopic = J.GetBool(res, "offtopic");
-        bool minimal = J.GetBool(res, "minimal");
-        bool brief = J.GetBool(res, "brief");
-        string unknownWord = "";
-        foreach (var tk in selected) if (J.GetStr(tk, "category") == "free") { unknownWord = J.GetStr(tk, "text"); break; }
-        // 反応の優先順位: 崩れた文 → 現実には難しい関係（笑い） → 聞き返し →
-        // 話題逸脱（質問の形のときは通常反応） → 一言返事 → 好感度段位
-        string rkey = key;
-        if (confused) rkey = "confused";
-        else if (ana.absurd) rkey = "absurd";
-        else if (ana.clarify) rkey = "clarify";
-        else if (brief) rkey = "brief";
-        else if (offtopic && !ana.questionForm) rkey = "offtopic";
-        else if (minimal) rkey = "minimal";
-        // 知らない言葉が含まれていたら意味を聞き返す（崩れた文・笑える文のときはそちらを優先）
-        if (unknownWord != "" && rkey != "confused" && rkey != "absurd") rkey = "clarify";
+        string key = outcome.key;
+        string unknownWord = outcome.unknownWord;
+        string rkey = outcome.reactionKey;
         if (unknownWord != "") pendingTeachWord = unknownWord;
         // 表情は反応キーに連動させる
         if (rkey == "confused" || rkey == "offtopic" || rkey == "clarify") SetExpression("neutral");
@@ -2868,21 +2855,10 @@ public class MainGame : MonoBehaviour
             else if (key == "terrible") expr = "angry";
             SetExpression(expr);
         }
-        // 面白さは好感度とは別の物差しで動く（笑える失敗は好感度が低くても面白い）
-        int funDelta = 0;
-        if (ana.absurd) funDelta += 8;
-        if (rkey == "great") funDelta += 5;
-        else if (rkey == "good") funDelta += 3;
-        else if (rkey == "confused" || rkey == "clarify") funDelta += 2;
-        else if (rkey == "offtopic") funDelta += 1;
-        else if (rkey == "terrible") funDelta -= 3;
+        // 面白さ・信頼度の変化量も ReactionResolver が決める（好感度とは別の物差し）
+        int funDelta = outcome.funDelta;
         fun[cid] = Mathf.Clamp(FunOf(cid) + funDelta, 0, 100);
-        // 信頼度はゆっくり積み上がり、傷つける発言で下がる
-        int trustDelta = 0;
-        if (rkey == "great") trustDelta += 2;
-        else if (rkey == "good") trustDelta += 1;
-        else if (ana.absurd) trustDelta += 1;
-        else if (rkey == "terrible") trustDelta -= 2;
+        int trustDelta = outcome.trustDelta;
         trust[cid] = Mathf.Clamp(TrustOf(cid) + trustDelta, 0, 100);
         SaveAffection();
         // フェーズ制: 質問に紐づくフラグ（評価が届いたときだけ）と、リザルト用のラン統計
@@ -2892,7 +2868,7 @@ public class MainGame : MonoBehaviour
             if (key == "great") runGreat++;
             else if (key == "good") runGood++;
             string fog = J.GetStr(activeBeat, "flag_on_good");
-            bool reached = (key == "great" || key == "good") && !confused && !offtopic && !minimal && unknownWord == "";
+            bool reached = outcome.flagReached;
             if (fog != "" && reached) { SetFlag(cid, fog); SaveAffection(); }
         }
         var reactions = J.GetList(J.GetDict(currentChar, "reactions"), rkey);
