@@ -513,13 +513,24 @@ public class MainGame : MonoBehaviour
     // シーンに生成済みの同名オブジェクトがあれば再利用する（なければ新規作成）
     private GameObject FindOrNew(Transform parent, string name)
     {
-        var t = parent.Find(name);
+        var t = FindNamed(parent, name);
         return t != null ? t.gameObject : NewObj(parent, name);
     }
 
+    // v42: 名前で探すときは子孫まで再帰する。LayoutBubble() が NextButton 等を
+    // 吹き出しの子へ移動させたあとでも見つかる。直下だけ探すと見つからず、
+    // 新しいボタンを作ってしまい「つぎへ」が2個になる。
     private Transform FindNamed(Transform parent, string name)
     {
-        return name == null ? null : parent.Find(name);
+        if (name == null || parent == null) return null;
+        var direct = parent.Find(name);
+        if (direct != null) return direct;
+        foreach (Transform child in parent)
+        {
+            var found = FindNamed(child, name);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private T GetOrAdd<T>(GameObject go) where T : Component
@@ -690,6 +701,31 @@ public class MainGame : MonoBehaviour
         return sb.ToString();
     }
 
+    // v42: フォントサイズと改行済みテキスト、実際の行数をまとめて決める。
+    // LinesFor は文字幅の合計から行数を「見積もる」だけなので、人名が行またぎで
+    // 次行へ送られた分だけ実際は1行増えることがあった。高さは改行後の実測で決める。
+    private void FitWrapped(string text, int baseSize, int minSize, float boxW, int maxLines, out string wrapped, out int fontSize, out int lines)
+    {
+        fontSize = baseSize;
+        wrapped = text ?? "";
+        lines = 1;
+        for (int fs = baseSize; fs >= minSize; fs--)
+        {
+            string w = WrapText(text, fs, boxW);
+            int n = w.Split('\n').Length;
+            if (n <= maxLines)
+            {
+                fontSize = fs;
+                wrapped = w;
+                lines = n;
+                return;
+            }
+        }
+        fontSize = minSize;
+        wrapped = WrapText(text, minSize, boxW);
+        lines = wrapped.Split('\n').Length;
+    }
+
     // v25: 人名が1行の途中で割れるかどうかを調べる（行またぎ防止用）。
     private bool NameSplitsAt(string text, int fs, float boxW)
     {
@@ -748,45 +784,52 @@ public class MainGame : MonoBehaviour
         SetRectForce(nameLabel.rectTransform, padX, y, boxW, 40); // v29: 24pxの名前は28pxでは足りない（31.7px必要）→40px
         y += 40f + 4f;
         float persH = 0f;
-        if (personalityLabel.gameObject.activeSelf)
+        if (personalityLabel.gameObject.activeSelf && !string.IsNullOrEmpty(personalityLabel.text))
         {
-            string pers = personalityLabel.text ?? "";
-            int persFs = FitFontForBox(pers, 13, 10, boxW, 3 * 13 * 1.50f);
-            int persLines = Mathf.Min(3, LinesFor(pers, persFs, boxW));
+            // v42: 高さは見積もり（LinesFor）ではなく、実際に改行した行数で決める。
+            // 人名が行またぎで次行へ送られると、見積もりより1行増えて重なることがあった。
+            string persWrapped;
+            int persFs, persLines;
+            FitWrapped(personalityLabel.text, 13, 10, boxW, 3, out persWrapped, out persFs, out persLines);
             persH = Mathf.Max(30f, persLines * persFs * 1.50f + 12f); // v29: 行高1.50＋余白12px
             personalityLabel.resizeTextForBestFit = false;
             personalityLabel.fontSize = persFs;
             personalityLabel.color = new Color(0.32f, 0.28f, 0.22f); // v25: シーン再利用時も濃い色に
             personalityLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
             personalityLabel.verticalOverflow = VerticalWrapMode.Overflow; // v29
-            // v28: 性格文も自分で改行する（折り返し設定に依存しない）。
-            personalityLabel.text = WrapText(pers, persFs, boxW);
+            personalityLabel.text = persWrapped;
             SetRectForce(personalityLabel.rectTransform, padX, y, boxW, persH);
             y += persH + 8f;
+        }
+        else if (personalityLabel.gameObject.activeSelf)
+        {
+            // v42: 文字がないのに表示だけ残っていると、空きスペースや重なりの元になる。
+            personalityLabel.gameObject.SetActive(false);
         }
         string dlg = string.IsNullOrEmpty(fullText) ? (dialogueLabel.text ?? "") : fullText;
         // v27: セリフの最大行数を 4 -> 5 にする。最長のエンディング（57文字）は
         // 4行でぎりぎりなので、文字幅の見積もり誤差で切れないよう余裕を持たせる。
         // 吹き出しは最大で y92〜432（高さ340）まで伸び、パレット上端448より上に収まる。
-        int dlgFs = FitFontForBox(dlg, 22, 15, boxW, 5 * 22 * 1.50f);
-        // v25: 人名（リーリア等）が行またぎで「リーリ／ア。」と割れないよう、
-        // 割れる場合は1pxずつ縮小して、名前が1行に収まるフォントサイズにする。
-        int guard = 0;
-        while (dlgFs > 15 && NameSplitsAt(dlg, dlgFs, boxW) && guard < 7) { dlgFs--; guard++; }
-        int dlgLines = Mathf.Min(5, LinesFor(dlg, dlgFs, boxW));
+        // v42: 高さは実際に改行した行数で決める（LinesFor の見積もりだと、人名が
+        // 行またぎで次行へ送られたときに1行足りず、吹き出しからはみ出していた）。
+        // WrapText 自体が人名の行またぎを避けるので、NameSplitsAt での縮小は不要。
+        string dlgWrapped;
+        int dlgFs, dlgLines;
+        FitWrapped(dlg, 22, 13, boxW, 5, out dlgWrapped, out dlgFs, out dlgLines);
         float dlgH = Mathf.Max(44f, dlgLines * dlgFs * 1.50f + 16f); // v29: 行高1.50＋余白16px
         // v29: 吹き出しがパレット（上端448）に届かないよう、高さ上限340pxで抑える。
         // 340pxを超えそうな長いセリフだけフォントを1pxずつ小さくし、文字を切らずに収める。
-        while (dlgFs > 15 && y + dlgH + 8f + 36f + 20f > 340f)
+        while (dlgFs > 13 && y + dlgH + 8f + 36f + 20f > 340f)
         {
             dlgFs--;
-            dlgLines = Mathf.Min(5, LinesFor(dlg, dlgFs, boxW));
+            dlgWrapped = WrapText(dlg, dlgFs, boxW);
+            dlgLines = dlgWrapped.Split('\n').Length;
             dlgH = Mathf.Max(44f, dlgLines * dlgFs * 1.50f + 16f);
         }
         // v28: セリフも自分で改行して fullText に入れる。タイプライターは
         // fullText を1文字ずつ出すので、改行も正しいタイミングで現れる。
         // これで、Text の折り返し設定がどうなっていても、必ず複数行になる。
-        fullText = WrapText(dlg, dlgFs, boxW);
+        fullText = dlgWrapped;
         dialogueLabel.resizeTextForBestFit = false;
         dialogueLabel.fontSize = dlgFs;
         dialogueLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -797,6 +840,7 @@ public class MainGame : MonoBehaviour
         bubblePanel.rectTransform.sizeDelta = new Vector2(388f, bubbleH);
         if (nextButton != null)
         {
+            DedupeButton("NextButton", nextButton); // v42: 2個目の「つぎへ」を残さない
             SetRectForce(nextButton.GetComponent<RectTransform>(), 388f - 16f - 128f, bubbleH - 12f - 36f, 128f, 36f);
             // v26: 次へボタンも白背景＋黒文字にする（クリーム色の吹き出しの上で、枠線つきで見える）
             var nimg = nextButton.GetComponent<Image>();
@@ -978,6 +1022,20 @@ public class MainGame : MonoBehaviour
         if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
     }
 
+    // v42: 同名のボタンが2個以上あったら、指定した1個だけ残して他を消す。
+    // 「つぎへ」が2個出たのは、シーン再生成や再レイアウトで同名ボタンが
+    // 別々の親の下にできてしまったため。実行時に必ず1個にする。
+    private void DedupeButton(string objName, Button keep)
+    {
+        if (root == null || keep == null) return;
+        var all = root.GetComponentsInChildren<Button>(true);
+        foreach (var b in all)
+        {
+            if (b != null && b.name == objName && b != keep)
+                Destroy(b.gameObject);
+        }
+    }
+
     private Button MkButton(Transform parent, string text, int fontSize, float x, float y, float w, float h, Action onClick, string objName = null)
     {
         var found = FindNamed(parent, objName);
@@ -992,6 +1050,10 @@ public class MainGame : MonoBehaviour
             // 白でボタンの色を上書きしてしまう。位置・大きさ・色は変えない。
             var eimg = found.GetComponent<Image>();
             if (eimg != null) { eimg.sprite = ButtonSprite(); eimg.type = Image.Type.Sliced; }
+            // v42: 再利用時も表示文字を必ず入れる。シーンの Caption が空や古いままだと
+            // 文字なし／古い文字のボタンが残る。
+            var ecap = found.GetComponentInChildren<Text>();
+            if (ecap != null) { ecap.text = text; ecap.fontSize = fontSize; }
             eb.transition = Selectable.Transition.None;
             if (onClick != null) eb.onClick.AddListener(() => { Deselect(); onClick(); });
             return eb;
@@ -1223,6 +1285,7 @@ public class MainGame : MonoBehaviour
         dialogueLabel.resizeTextForBestFit = false;
         AddShadowFx(dialogueLabel, new Color(0, 0, 0, 0.15f), 1f);
         nextButton = MkButton(pt, "つぎへ ▼", 16, 216, 264, 128, 36, OnNext, "NextButton");
+        DedupeButton("NextButton", nextButton); // v42: 2個目の「つぎへ」を残さない
 
         // 選択欄: 右の発言パネル＋下の単語パレット（参考画像の構成）
         askGroup = FindOrNew(pt, "AskGroup");
@@ -1553,8 +1616,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v41 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v41 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v42 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v42 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -1888,13 +1951,16 @@ public class MainGame : MonoBehaviour
             nameLabel.text = "";
             portraitImg.color = new Color(0.82f, 0.82f, 0.88f);
         }
-        personalityLabel.text = J.GetStr(currentChar, "personality") + " / " + J.GetStr(currentStage, "description");
+        // v42: 性格文＋ステージ説明は吹き出しに表示しない。セリフと重なって読めなくなる
+        // ことがあったため（ユーザーの指摘）。性格・ステージの説明はマップ画面で見られる。
+        // 吹き出しの性格欄は、発言後の評価見出し（DoSpeak）だけに使う。
+        personalityLabel.gameObject.SetActive(false);
         LayoutBubble();
     }
 
     private void ShowStoryBox()
     {
-        personalityLabel.gameObject.SetActive(true);
+        // v42: 性格文は吹き出しに出さない（SetSpeaker 参照）。ここで有効化しない。
         askGroup.SetActive(false);
         LayoutFrame(false, true);
     }
@@ -2071,7 +2137,9 @@ public class MainGame : MonoBehaviour
             lines.Add("");
             lines.Add("（好感度が下がりきってしまった。彼女の好きな話題と丁寧な言葉を心がけて、もう一周してみよう）");
         }
-        resultBodyLabel.text = string.Join("\n", lines);
+        // v42: リザルトの行数が増える（出来事フラグ等）と、固定17pxでは330pxの枠を
+        // 超えて下のボタンに重なる。文字量に合わせて縮小する。
+        SetFittedText(resultBodyLabel, string.Join("\n", lines), 17, 12);
         resultScreen.SetActive(true);
         screen = "result";
     }
@@ -2803,6 +2871,9 @@ public class MainGame : MonoBehaviour
             pendingTurn = true;
             head += " / 転換の言葉で次の話題が変わりそうだ";
         }
+        // v42: 評価見出しだけは吹き出しの性格欄に表示する（短い1〜3行で、重ならないよう
+        // LayoutBubble が実際の行数で高さを決める）。表示するときだけ有効化する。
+        personalityLabel.gameObject.SetActive(true);
         personalityLabel.text = head;
         LayoutBubble();
         if (evalAffLabel != null)
