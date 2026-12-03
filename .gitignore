@@ -20,3 +20,6 @@ crashlytics-buildid.txt
 *.apk
 *.aab
 *.unitypackage
+
+# v46: データ編集ツールの自動バックアップ（保存ごとに日時付きコピーが溜まるため対象外）
+DataBackups/
