@@ -319,7 +319,7 @@ public class UiSettingsWindow : EditorWindow
 
         var names = new string[Parts.Count];
         for (int i = 0; i < Parts.Count; i++) names[i] = Parts[i].tabName;
-        tabIndex = EditorGUILayout.Toolbar(tabIndex, names);
+        tabIndex = GUILayout.Toolbar(tabIndex, names);
 
         scroll = EditorGUILayout.BeginScrollView(scroll);
         DrawPart(Parts[tabIndex]);

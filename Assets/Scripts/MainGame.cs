@@ -44,6 +44,11 @@ public class MainGame : MonoBehaviour
     private Dictionary<string, string> routePhase = new Dictionary<string, string>();
     private Dictionary<string, HashSet<string>> routeFlags = new Dictionary<string, HashSet<string>>();
     private Dictionary<string, string> routeDone = new Dictionary<string, string>();
+    // v48: テスト再生（データ編集ツール第3段階）の状態
+    private bool testPlayMode;
+    private TestPlayState.State testState;
+    private int testSkipAsks = -1;
+    private GameObject testPlayBadge;
     private Dictionary<string, string> backgrounds = new Dictionary<string, string>();
     private bool phaseMode = false;
     private Dictionary<string, object> currentPhase = new Dictionary<string, object>();
@@ -253,9 +258,36 @@ public class MainGame : MonoBehaviour
         LoadData();
         LoadAffection();
         BuildUi();
+        BuildTestPlayBadge();
+        if (testPlayMode && testState != null)
+        {
+            // v48: テスト再生ではタイトルを経由せず、指定キャラのステージへ直接入る
+            foreach (var c in characters)
+            {
+                if (J.GetStr(c, "id") == testState.characterId)
+                {
+                    EnterStage(J.GetStr(c, "stage_id"));
+                    return;
+                }
+            }
+        }
         if (characters.Count > 0)
             SelectStage(J.GetStr(characters[0], "stage_id"));
         ShowTitle();
+    }
+
+    // v48: テスト再生中の小さな表示。上部バー（y0〜60）と吹き出し（y92〜）の間の帯に置き、
+    // 幾何検証の対象部品とは重ならない。UiSettings の値には依存しない固定配置にし、
+    // テスト再生でないときは非表示。
+    private void BuildTestPlayBadge()
+    {
+        var bg = MkRectA(root, new Color(0.55f, 0.2f, 0.1f, 0.92f), 16, 64, 264, 26, 0, 0, "TestPlayBadgeBg");
+        bg.raycastTarget = false;
+        var lb = MkLabelA(root, "🧪 テスト再生中（セーブされません）", 13, Color.white, 24, 66, 252, 22, 0, 0, TextAnchor.UpperLeft, "TestPlayBadge");
+        lb.raycastTarget = false;
+        testPlayBadge = bg.gameObject;
+        bg.gameObject.SetActive(testPlayMode);
+        lb.gameObject.SetActive(testPlayMode);
     }
 
     private Dictionary<string, object> LoadJson(string resPath)
@@ -292,6 +324,21 @@ public class MainGame : MonoBehaviour
         }
     }
 
+    // v48: テスト再生の開始状態ファイルがあれば読み取り、その場で削除する（ワンショット消費）。
+    // 期限切れ・形式不正のファイルも残さないため、次回の通常起動には影響しない。
+    private TestPlayState.State TryConsumeTestPlayState()
+    {
+        try
+        {
+            string path = TestPlayState.FilePath();
+            if (!File.Exists(path)) return null;
+            string json = File.ReadAllText(path);
+            try { File.Delete(path); } catch (Exception) { }
+            return TestPlayState.Parse(json, TestPlayState.UnixNow());
+        }
+        catch (Exception) { return null; }
+    }
+
     private void LoadAffection()
     {
         foreach (var c in characters)
@@ -300,6 +347,15 @@ public class MainGame : MonoBehaviour
             affection[id] = 0;
             fun[id] = 0;
             trust[id] = 0;
+        }
+        // v48: テスト再生の開始状態があれば、本番セーブを読まずにその状態から始める
+        testState = TryConsumeTestPlayState();
+        if (testState != null)
+        {
+            testPlayMode = true;
+            TestPlayState.ApplyTo(testState, affection, trust, fun, routePhase, routeDone, routeFlags);
+            testSkipAsks = testState.startAsk;
+            return;
         }
         if (File.Exists(SavePath))
         {
@@ -355,6 +411,8 @@ public class MainGame : MonoBehaviour
 
     private void SaveAffection()
     {
+        // v48: テスト再生中は本番セーブへ一切書き込まない（最重要の保護）
+        if (TestPlayState.ShouldSuppressSave(testPlayMode)) return;
         try
         {
             var ap = new List<string>();
@@ -1659,8 +1717,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v47 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v47 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v48 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v48 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -1849,6 +1907,7 @@ public class MainGame : MonoBehaviour
         }
         beats = J.GetList(story, "beats");
         storyPos = 0;
+        ApplyTestAskSkip();
         ShowBeat();
     }
 
@@ -1902,6 +1961,16 @@ public class MainGame : MonoBehaviour
         SaveAffection();
     }
 
+    // v48: テスト再生で「N番目の質問から始める」が指定されたときだけ、
+    // 開始位置をその ask beat へ進める（消費は1回限り。以後のフェーズ遷移には影響しない）
+    private void ApplyTestAskSkip()
+    {
+        if (testSkipAsks < 0) return;
+        int skip = testSkipAsks;
+        testSkipAsks = -1;
+        storyPos = TestPlayState.FindAskStartIndex(beats, skip);
+    }
+
     private void StartPhase(Dictionary<string, object> ph)
     {
         currentPhase = ph;
@@ -1928,6 +1997,7 @@ public class MainGame : MonoBehaviour
         foreach (var b in J.GetList(ph, "beats")) list.Add(b);
         beats = list;
         storyPos = 0;
+        ApplyTestAskSkip();
         ShowBeat();
     }
 

@@ -7,11 +7,15 @@ using UnityEngine;
 // v46: データ編集ツール第1段階。「RenaiProto2 > データ編集」ウィンドウ。
 // v47: 第2段階として評価シミュレータ（タブ4）を追加。シミュレータは
 // evaluation.json と stories.json も読み込むが、書き込みは一切しない。
+// v48: 第3段階としてテスト再生（タブ5）を追加し、データ編集ツールは全段階完了。
+// テスト再生は開始状態を一時ファイル（プロジェクト直下の TestPlayState.json）で
+// MainGame へ受け渡す。本番セーブは読み書きされない（TestPlayState 参照）。
 // 対象は characters.json と words.json の3タブ:
 //   タブ1 キャラ・質問（基本情報＋質問の編集）
 //   タブ2 反応セリフ（キャラ×反応キー10種）
 //   タブ3 単語辞書（176語の一覧・検索・追加・編集）
 //   タブ4 シミュレータ（ゲーム本体と同じ計算で発言を評価する）
+//   タブ5 テスト再生（指定したキャラ・場面・ステータスから Play 開始）
 // 編集はメモリ上で行い、「保存」ボタンで一括書き出しする。
 // 保存時は DataValidator のチェックを通ったものだけを書き出し、
 // 書き出し前に DataBackups/ へ自動バックアップする（DataEditorCore 参照）。
@@ -44,7 +48,7 @@ public class DataEditorWindow : EditorWindow
     private Vector2 wordListScroll;
     private Vector2 multiSelectScroll;
 
-    private static readonly string[] TabNames = { "キャラ・質問", "反応セリフ", "単語辞書", "シミュレータ" };
+    private static readonly string[] TabNames = { "キャラ・質問", "反応セリフ", "単語辞書", "シミュレータ", "テスト再生" };
     private static readonly string[] PolarityValues = { "positive", "negative", "any" };
     private static readonly string[] PolarityLabels = { "肯定 (positive)", "否定 (negative)", "どちらでも (any)" };
 
@@ -113,7 +117,7 @@ public class DataEditorWindow : EditorWindow
 
     private void OnGUI()
     {
-        EditorGUILayout.LabelField("データ編集（第2段階：編集3タブ＋評価シミュレータ）", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("データ編集（第3段階：編集3タブ＋シミュレータ＋テスト再生）", EditorStyles.boldLabel);
         if (!loaded)
         {
             EditorGUILayout.HelpBox("データを読み込めませんでした: " + loadError, MessageType.Error);
@@ -141,12 +145,13 @@ public class DataEditorWindow : EditorWindow
             EditorGUILayout.HelpBox("保存時チェックのエラー（" + lastErrors.Count + "件）:\n" + string.Join("\n", lastErrors.ToArray()), MessageType.Error);
         }
 
-        tabIndex = EditorGUILayout.Toolbar(tabIndex, TabNames);
+        tabIndex = GUILayout.Toolbar(tabIndex, TabNames);
         scroll = EditorGUILayout.BeginScrollView(scroll);
         if (tabIndex == 0) DrawCharacterTab();
         else if (tabIndex == 1) DrawReactionTab();
         else if (tabIndex == 2) DrawWordTab();
-        else DrawSimulatorTab();
+        else if (tabIndex == 3) DrawSimulatorTab();
+        else DrawTestPlayTab();
         EditorGUILayout.EndScrollView();
     }
 
@@ -717,6 +722,129 @@ public class DataEditorWindow : EditorWindow
         return v < min ? min : (v > max ? max : v);
     }
 
+    // ---------- タブ5: テスト再生 ----------
+
+    private int tpCharIndex;
+    private int tpPhaseIndex;
+    private int tpAskIndex;
+    private int tpAffection;
+    private int tpTrust;
+    private int tpFun;
+    private bool tpFlagHerb;
+    private bool tpFlagConfession;
+    private string tpMessage = "";
+
+    private void DrawTestPlayTab()
+    {
+        EditorGUILayout.LabelField("指定したキャラ・場面・ステータスから Play モードで開始します。", EditorStyles.boldLabel);
+        EditorGUILayout.HelpBox("テスト再生中は本番セーブを読み書きしません。開始状態は一時ファイル（プロジェクト直下の TestPlayState.json）で受け渡し、ゲーム起動時に消費（削除）されます。再生終了時にも自動削除され、残っていても10分で失効するので、通常起動に影響しません。", MessageType.Info);
+
+        var chars = DataSets.CharList(charactersRoot);
+        var names = new string[chars.Count];
+        for (int i = 0; i < chars.Count; i++)
+        {
+            var c = chars[i] as Dictionary<string, object>;
+            names[i] = J.GetStr(c, "name") + "（" + J.GetStr(c, "id") + "）";
+        }
+        PopupSelect("キャラ", tpCharIndex, names, v => { tpCharIndex = v; tpPhaseIndex = 0; tpAskIndex = 0; });
+        if (chars.Count == 0) return;
+        if (tpCharIndex < 0 || tpCharIndex >= chars.Count) tpCharIndex = 0;
+        var ch = chars[tpCharIndex] as Dictionary<string, object>;
+        string cid = J.GetStr(ch, "id");
+        var story = J.GetDict(J.GetDict(storiesRoot, "stories"), cid);
+        var phases = J.GetList(story, "phases");
+
+        List<object> targetBeats;
+        if (phases.Count > 0)
+        {
+            var plabels = new string[phases.Count];
+            for (int i = 0; i < phases.Count; i++)
+            {
+                var ph = phases[i] as Dictionary<string, object>;
+                plabels[i] = J.GetStr(ph, "title", J.GetStr(ph, "id"));
+            }
+            PopupSelect("開始フェーズ（章）", tpPhaseIndex, plabels, v => { tpPhaseIndex = v; tpAskIndex = 0; });
+            if (tpPhaseIndex < 0 || tpPhaseIndex >= phases.Count) tpPhaseIndex = 0;
+            targetBeats = J.GetList(phases[tpPhaseIndex] as Dictionary<string, object>, "beats");
+        }
+        else
+        {
+            EditorGUILayout.LabelField("このキャラにはフェーズ制がありません。物語の質問位置から開始します。");
+            targetBeats = J.GetList(story, "beats");
+        }
+
+        var askOptions = new List<string>();
+        foreach (var b in targetBeats)
+        {
+            var beat = b as Dictionary<string, object>;
+            if (beat == null || J.GetStr(beat, "type", "narration") != "ask") continue;
+            int qi = J.GetInt(beat, "question_index", 0);
+            var qs = J.GetList(ch, "questions");
+            string qt = (qi >= 0 && qi < qs.Count) ? J.GetStr(qs[qi] as Dictionary<string, object>, "text") : "";
+            if (qt.Length > 26) qt = qt.Substring(0, 26) + "…";
+            askOptions.Add((askOptions.Count + 1) + "番目の質問（Q" + (qi + 1) + ": " + qt + "）");
+        }
+        if (askOptions.Count == 0)
+        {
+            EditorGUILayout.LabelField("（この範囲には質問がありません。先頭から開始します）");
+            tpAskIndex = 0;
+        }
+        else
+        {
+            PopupSelect("開始する質問", tpAskIndex, askOptions.ToArray(), v => tpAskIndex = v);
+            if (tpAskIndex < 0 || tpAskIndex >= askOptions.Count) tpAskIndex = 0;
+        }
+
+        tpAffection = EditorGUILayout.IntField("好感度（-20〜100）", tpAffection);
+        tpTrust = EditorGUILayout.IntField("信頼度（0〜100）", tpTrust);
+        tpFun = EditorGUILayout.IntField("面白さ（0〜100）", tpFun);
+
+        if (phases.Count > 0)
+        {
+            var flagLabels = J.GetDict(story, "flag_labels");
+            string herbLabel = J.GetStr(flagLabels, "helped_herb");
+            string confLabel = J.GetStr(flagLabels, "confessed_well");
+            tpFlagHerb = EditorGUILayout.Toggle("フラグ helped_herb" + (herbLabel != "" ? "（" + herbLabel + "）" : ""), tpFlagHerb);
+            tpFlagConfession = EditorGUILayout.Toggle("フラグ confessed_well" + (confLabel != "" ? "（" + confLabel + "）" : ""), tpFlagConfession);
+        }
+
+        EditorGUILayout.Space(8);
+        EditorGUI.BeginDisabledGroup(EditorApplication.isPlaying);
+        if (GUILayout.Button("▶ この条件でテスト再生開始", GUILayout.Width(220))) StartTestPlay(ch, phases);
+        EditorGUI.EndDisabledGroup();
+        if (EditorApplication.isPlaying) EditorGUILayout.LabelField("再生中です。停止してから開始してください。");
+        if (File.Exists(TestPlayState.FilePath()))
+        {
+            EditorGUILayout.LabelField("一時ファイルが残っています（未消費）: " + TestPlayState.FileName);
+            if (GUILayout.Button("一時ファイルを削除", GUILayout.Width(180)))
+            {
+                TestPlayState.DeleteFile();
+                tpMessage = "一時ファイルを削除しました";
+            }
+        }
+        if (tpMessage != "") EditorGUILayout.LabelField(tpMessage);
+    }
+
+    private void StartTestPlay(Dictionary<string, object> ch, List<object> phases)
+    {
+        var st = new TestPlayState.State();
+        st.characterId = J.GetStr(ch, "id");
+        if (phases.Count > 0)
+        {
+            if (tpPhaseIndex < 0 || tpPhaseIndex >= phases.Count) tpPhaseIndex = 0;
+            st.phaseId = J.GetStr(phases[tpPhaseIndex] as Dictionary<string, object>, "id");
+            if (tpFlagHerb) st.flags.Add("helped_herb");
+            if (tpFlagConfession) st.flags.Add("confessed_well");
+        }
+        st.startAsk = tpAskIndex;
+        st.affection = tpAffection;
+        st.trust = tpTrust;
+        st.fun = tpFun;
+        File.WriteAllText(TestPlayState.FilePath(), TestPlayState.BuildJson(st, TestPlayState.UnixNow()));
+        tpMessage = "開始状態を書き出しました。Play モードに入ります（10分以内に起動されなければ失効します）";
+        EditorApplication.isPlaying = true;
+    }
+
     // ---------- 保存・チェック ----------
 
     private void RunCheckOnly()
@@ -753,5 +881,21 @@ public class DataEditorWindow : EditorWindow
         AssetDatabase.Refresh();
         dirty = false;
         statusMessage = "保存しました（バックアップ: " + backupDir + "）";
+    }
+}
+
+// v48: テスト再生の一時ファイルは、再生が終わってエディタに戻ったときに自動削除する。
+// ゲーム側でも起動時に消費（削除）されるため、二重に消えても問題ない。
+[InitializeOnLoad]
+public static class TestPlayStateCleanup
+{
+    static TestPlayStateCleanup()
+    {
+        EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+    }
+
+    private static void OnPlayModeStateChanged(PlayModeStateChange change)
+    {
+        if (change == PlayModeStateChange.EnteredEditMode) TestPlayState.DeleteFile();
     }
 }
