@@ -26,3 +26,7 @@ DataBackups/
 
 # v48: テスト再生の開始状態（一時ファイル。エディタが書き、ゲーム起動時に消費される）
 /TestPlayState.json
+
+# v52: UI調整ツールの設定プロファイル（各自のローカル保存物のため対象外）
+Assets/Settings/
+Assets/Settings.meta

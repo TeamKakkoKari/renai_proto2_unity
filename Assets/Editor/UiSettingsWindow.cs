@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -34,6 +35,20 @@ using UnityEngine.UI;
 // OnWorkingChanged（変更数カウント・シーンプレビュー・再描画）の流れに乗る。
 // 要素の追加・複製・削除・名前変更は対象外（部品は固定モデルのまま）。
 // Undo/Redo・設定プロファイル・PNG出力・グリッド/吸着は Phase 2/3 で扱う。
+// v52: 本格化 Phase 2。①Undo/Redo: 作業コピーへの変更（数値フィールド・
+// ドラッグ・ロック切替・シーン取り込み・推奨値に戻す・編集を取り消す・
+// プロファイル読み込み）の直前に Undo.RecordObject を記録し、
+// Undo.undoRedoPerformed で画面を同期する。フッターに「元に戻す／やり直す」
+// ボタンも置く（保存＝アセットへの書き込み自体は Undo 対象にしない）。
+// ②設定プロファイル: 作業コピーを Assets/Settings/Profiles/<名前>.asset へ
+// 名前付きで保存・読み込み・削除できる（左ペイン下部の「プロファイル」節）。
+// 読み込みは作業コピーへのコピーまでで、アセット本体への確定は従来通り
+// 「設定を保存」の2段階を維持する。プロファイル置き場は Resources の外で、
+// .gitignore 対象（各自のローカル保存物として扱い、リポジトリには含めない）。
+// ③変更前後の比較: 中央ペインの「比較」トグルで、保存済み設定（settings）の
+// 部品矩形を灰色の破線枠でプレビューへ重ね描きする。矩形計算は ComputePvParts
+// を UiSettings 引数化して作業コピーと保存済みで共用する（描画の二重化なし）。
+// PNG出力・グリッド/吸着/整列・デザイン設定拡張は Phase 3 で扱う。
 public class UiSettingsWindow : EditorWindow
 {
     private const string AssetPath = "Assets/Resources/settings/UiSettings.asset";
@@ -49,6 +64,9 @@ public class UiSettingsWindow : EditorWindow
     private readonly HashSet<string> changedFields = new HashSet<string>();
     private UiLayoutValidator.Result validation; // v45: レイアウト検証の結果
     private bool validationStale;
+    private bool compareMode;          // v52: 保存済み設定との比較表示（中央ペインのトグル）
+    private string profileName = "";   // v52: プロファイル保存名の入力欄
+    private List<string> profilePaths; // v52: プロファイル一覧のキャッシュ（null=未取得）
 
     // ---------- 部品と設定項目の対応 ----------
 
@@ -250,12 +268,14 @@ public class UiSettingsWindow : EditorWindow
     private void OnEnable()
     {
         titleContent = new GUIContent("UI調整");
+        Undo.undoRedoPerformed += OnUndoRedoPerformed; // v52
         LoadWorking();
         LoadPreviewAssets();
     }
 
     private void OnDisable()
     {
+        Undo.undoRedoPerformed -= OnUndoRedoPerformed; // v52
         if (working != null)
         {
             DestroyImmediate(working);
@@ -278,6 +298,23 @@ public class UiSettingsWindow : EditorWindow
         RecomputeChanged();
     }
 
+    // ---------- Undo / Redo（v52） ----------
+
+    // 作業コピーへの変更の直前に呼び、Unity 標準の Undo へ履歴を積む。
+    // 保存（アセットへの書き込み）自体は対象にしない。
+    private void RecordUndo(string label)
+    {
+        if (working != null) Undo.RecordObject(working, label);
+    }
+
+    // Undo/Redo が実行されたら、作業コピーの内容へ画面表示を同期し直す。
+    private void OnUndoRedoPerformed()
+    {
+        if (working == null || workingSO == null) return;
+        workingSO.Update();
+        OnWorkingChanged();
+    }
+
     // ---------- 保存・リセット ----------
 
     private void SaveSettings()
@@ -294,6 +331,7 @@ public class UiSettingsWindow : EditorWindow
 
     private void ResetToDefaults()
     {
+        RecordUndo("推奨値に戻す");
         // UiSettings クラスの初期値（＝v42基準値）の使い捨てインスタンスから写す
         var fresh = ScriptableObject.CreateInstance<UiSettings>();
         EditorUtility.CopySerialized(fresh, working);
@@ -305,6 +343,7 @@ public class UiSettingsWindow : EditorWindow
 
     private void ReloadWorking()
     {
+        RecordUndo("編集を取り消す");
         EditorUtility.CopySerialized(settings, working);
         workingSO.Update();
         captureMessage = "保存済みの内容に戻しました。";
@@ -397,7 +436,7 @@ public class UiSettingsWindow : EditorWindow
         // ペインの高さ: ウィンドウ高さから上部の注意書きと下部フッターの分を引く。
         // 見積もりは大きめに取り、フッターが画面外へ押し出されないようにする。
         float topReserve = 12f + ((playing || noScene) ? 58f : 0f) + (captureMessage != null ? 42f : 0f);
-        float paneH = Mathf.Max(240f, position.height - topReserve - 92f);
+        float paneH = Mathf.Max(240f, position.height - topReserve - 118f); // v52: フッターに行が増えた分を予約
 
         EditorGUILayout.BeginHorizontal();
         DrawPartTree(paneH);
@@ -425,6 +464,8 @@ public class UiSettingsWindow : EditorWindow
         TreeRow(0, "評価カード", 5);
         TreeRow(0, "上部バー", 2);
         TreeRow(0, "共通", 6);
+        EditorGUILayout.Space(10f);
+        DrawProfileSection(); // v52: 設定プロファイル（部品一覧とは区切って下部に置く）
         EditorGUILayout.EndScrollView();
         EditorGUILayout.EndVertical();
     }
@@ -441,6 +482,133 @@ public class UiSettingsWindow : EditorWindow
             selectedPart = partIndex;
             Repaint();
         }
+    }
+
+    // ---------- 設定プロファイル（v52） ----------
+
+    // プロファイルは UiSettings の別アセットとして Assets/Settings/Profiles に
+    // 置く（Resources の外。ゲーム側の Resources.Load とは無関係）。
+    // このフォルダは .gitignore 対象で、プロファイルは各自のローカル保存物。
+    private const string ProfileDir = "Assets/Settings/Profiles";
+
+    private void DrawProfileSection()
+    {
+        EditorGUILayout.LabelField("プロファイル", EditorStyles.boldLabel);
+        profileName = EditorGUILayout.TextField("名前", profileName);
+        if (GUILayout.Button("プロファイルとして保存")) SaveProfile();
+        EditorGUILayout.Space(4f);
+        var paths = GetProfilePaths();
+        if (paths.Count == 0)
+        {
+            EditorGUILayout.LabelField("（保存済みプロファイルなし）");
+            return;
+        }
+        foreach (var path in paths)
+        {
+            string name = Path.GetFileNameWithoutExtension(path);
+            EditorGUILayout.LabelField(name);
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("読み込み")) LoadProfile(path);
+            if (GUILayout.Button("削除")) DeleteProfile(path, name);
+            EditorGUILayout.EndHorizontal();
+        }
+    }
+
+    private List<string> GetProfilePaths()
+    {
+        if (profilePaths != null) return profilePaths;
+        profilePaths = new List<string>();
+        if (AssetDatabase.IsValidFolder(ProfileDir))
+        {
+            foreach (var guid in AssetDatabase.FindAssets("t:UiSettings", new[] { ProfileDir }))
+            {
+                var p = AssetDatabase.GUIDToAssetPath(guid);
+                if (!string.IsNullOrEmpty(p)) profilePaths.Add(p);
+            }
+            profilePaths.Sort();
+        }
+        return profilePaths;
+    }
+
+    private static void EnsureProfileFolder()
+    {
+        if (AssetDatabase.IsValidFolder(ProfileDir)) return;
+        if (!AssetDatabase.IsValidFolder("Assets/Settings"))
+            AssetDatabase.CreateFolder("Assets", "Settings");
+        AssetDatabase.CreateFolder("Assets/Settings", "Profiles");
+    }
+
+    // ファイル名に使えない文字を取り除く（空になったら保存しない）。
+    private static string SanitizeProfileName(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return "";
+        var sb = new System.Text.StringBuilder();
+        var invalid = Path.GetInvalidFileNameChars();
+        foreach (char c in raw.Trim())
+        {
+            if (c == '/' || c == '\\') continue;
+            if (Array.IndexOf(invalid, c) >= 0) continue;
+            sb.Append(c);
+        }
+        return sb.ToString().Trim();
+    }
+
+    private void SaveProfile()
+    {
+        string name = SanitizeProfileName(profileName);
+        if (string.IsNullOrEmpty(name))
+        {
+            EditorUtility.DisplayDialog("プロファイルの保存",
+                "プロファイル名を入力してください（ファイル名に使えない文字だけの名前は使えません）。", "OK");
+            return;
+        }
+        workingSO.ApplyModifiedProperties();
+        EnsureProfileFolder();
+        string path = ProfileDir + "/" + name + ".asset";
+        var existing = AssetDatabase.LoadAssetAtPath<UiSettings>(path);
+        if (existing != null)
+        {
+            if (!EditorUtility.DisplayDialog("プロファイルの保存",
+                    "同じ名前のプロファイル「" + name + "」が既にあります。上書きしますか？",
+                    "上書きする", "キャンセル"))
+                return;
+            EditorUtility.CopySerialized(working, existing);
+            EditorUtility.SetDirty(existing);
+        }
+        else
+        {
+            var inst = ScriptableObject.CreateInstance<UiSettings>();
+            EditorUtility.CopySerialized(working, inst);
+            AssetDatabase.CreateAsset(inst, path);
+        }
+        AssetDatabase.SaveAssets();
+        profilePaths = null;
+        captureMessage = "プロファイル「" + name + "」を保存しました。";
+        Repaint();
+    }
+
+    // 読み込みは作業コピーへのコピーまで。アセット本体への確定は
+    // 従来通り「設定を保存」で行う（2段階を維持）。
+    private void LoadProfile(string path)
+    {
+        var prof = AssetDatabase.LoadAssetAtPath<UiSettings>(path);
+        if (prof == null) return;
+        RecordUndo("プロファイルの読み込み");
+        EditorUtility.CopySerialized(prof, working);
+        workingSO.Update();
+        captureMessage = "プロファイル「" + Path.GetFileNameWithoutExtension(path) +
+            "」を読み込みました。「設定を保存」でアセットへ確定します。";
+        OnWorkingChanged();
+    }
+
+    private void DeleteProfile(string path, string name)
+    {
+        if (!EditorUtility.DisplayDialog("プロファイルの削除",
+                "プロファイル「" + name + "」を削除しますか？", "削除する", "キャンセル"))
+            return;
+        AssetDatabase.DeleteAsset(path);
+        profilePaths = null;
+        Repaint();
     }
 
     // 右ペイン: 選択中部品のプロパティ（内部スクロール）。
@@ -467,7 +635,7 @@ public class UiSettingsWindow : EditorWindow
             return;
         }
         var s = working;
-        var p = FindPvPart(ComputePvParts(s.referenceWidth, s.referenceHeight), selectedPart);
+        var p = FindPvPart(ComputePvParts(s, s.referenceWidth, s.referenceHeight), selectedPart);
         if (p == null)
         {
             EditorGUILayout.LabelField("現在の矩形： なし");
@@ -504,6 +672,7 @@ public class UiSettingsWindow : EditorWindow
         EditorGUILayout.PropertyField(prop, GUIContent.none);
         if (EditorGUI.EndChangeCheck())
         {
+            RecordUndo("ロックの切り替え");
             workingSO.ApplyModifiedProperties();
             OnWorkingChanged();
         }
@@ -539,6 +708,7 @@ public class UiSettingsWindow : EditorWindow
             EditorGUILayout.PropertyField(prop, GUIContent.none);
         if (EditorGUI.EndChangeCheck())
         {
+            RecordUndo("UI設定の変更");
             workingSO.ApplyModifiedProperties();
             captureMessage = null;
             OnWorkingChanged();
@@ -571,6 +741,12 @@ public class UiSettingsWindow : EditorWindow
                 ReloadWorking();
         }
         if (GUILayout.Button("設定を保存")) SaveSettings();
+        EditorGUILayout.EndHorizontal();
+        // v52: Undo/Redo ボタン（履歴が無いときに押しても何も起きない）
+        EditorGUILayout.BeginHorizontal();
+        if (GUILayout.Button("元に戻す")) Undo.PerformUndo();
+        if (GUILayout.Button("やり直す")) Undo.PerformRedo();
+        EditorGUILayout.LabelField("Ctrl+Z / Ctrl+Y でも操作できます（作業コピーの編集のみ対象。保存は対象外）", EditorStyles.label);
         EditorGUILayout.EndHorizontal();
         EditorGUILayout.LabelField("設定値から描いた予想図です。ゲームへの反映は再生開始時です。", EditorStyles.label);
     }
@@ -625,9 +801,8 @@ public class UiSettingsWindow : EditorWindow
     }
 
     // 指定解像度での部品矩形を、描画順（奥→手前）で返す。
-    private List<PvPart> ComputePvParts(float resW, float resH)
+    private List<PvPart> ComputePvParts(UiSettings s, float resW, float resH)
     {
-        var s = working;
         float refW = Mathf.Max(100f, s.referenceWidth), refH = Mathf.Max(100f, s.referenceHeight);
         float sx = resW / refW, sy = resH / refH, fs = Mathf.Min(sx, sy);
         var list = new List<PvPart>();
@@ -782,13 +957,16 @@ public class UiSettingsWindow : EditorWindow
         if (GUILayout.Button((zoomMode == 1 ? "✓ " : "") + "50%")) { zoomMode = 1; centerPanRequest = true; }
         if (GUILayout.Button((zoomMode == 2 ? "✓ " : "") + "75%")) { zoomMode = 2; centerPanRequest = true; }
         if (GUILayout.Button((zoomMode == 3 ? "✓ " : "") + "100%")) { zoomMode = 3; centerPanRequest = true; }
+        if (GUILayout.Button((compareMode ? "✓ " : "") + "比較")) { compareMode = !compareMode; Repaint(); } // v52
         EditorGUILayout.EndHorizontal();
 
-        float areaH = Mathf.Max(120f, paneH - 118f);
+        float areaH = Mathf.Max(120f, paneH - (compareMode ? 140f : 118f)); // v52: 比較の凡例ぶん
         var area = EditorGUILayout.GetControlRect(false, areaH);
         DrawPreviewArea(area);
 
         EditorGUILayout.LabelField(statusText);
+        if (compareMode)
+            EditorGUILayout.LabelField("比較表示中： 灰色の破線枠＝保存済みの設定、色付きの部品＝編集中の設定");
         EditorGUILayout.HelpBox("操作： プレビュー上の部品をクリックで選択、ドラッグで移動、隅・辺の四角（ハンドル）でサイズ変更、右ドラッグで画面をパンできます。解像度はプレビュー確認用で、設定の参照解像度は変わりません。", MessageType.None);
         EditorGUILayout.EndVertical();
     }
@@ -821,7 +999,7 @@ public class UiSettingsWindow : EditorWindow
         Vector2 panEff = zoomMode == 0 ? centered : ClampPan(pan, area, resW, resH, scale);
         pvPan = panEff; pvScale = scale; pvSx = sx; pvSy = sy; pvFs = fs;
 
-        var parts = ComputePvParts(resW, resH);
+        var parts = ComputePvParts(working, resW, resH);
         HandlePreviewMouse(area, parts, panEff, scale, sx, sy);
 
         // ----- 描画（グループ内でクリップし、他ペインへはみ出さない） -----
@@ -837,6 +1015,7 @@ public class UiSettingsWindow : EditorWindow
         PvFrame(canvas, border, 1f);
 
         foreach (var p in parts) DrawPvPart(p, labelFs, border, ink, white);
+        if (compareMode) DrawSavedOverlay(resW, resH); // v52: 保存済み設定の枠を重ねる
         DrawSelectionOverlay(parts);
         GUI.EndGroup();
 
@@ -904,6 +1083,7 @@ public class UiSettingsWindow : EditorWindow
                     dragMode = DragMode.Resize;
                     dragPartRef = sel; dragEdx = edx; dragEdy = edy;
                     dragStartCp = cp; CaptureDragStart(sel, sx, sy);
+                    RecordUndo("サイズ変更"); // v52: ドラッグ開始時に1回だけ記録する
                     GUIUtility.hotControl = cid;
                     started = true;
                 }
@@ -921,6 +1101,7 @@ public class UiSettingsWindow : EditorWindow
                         dragMode = DragMode.Move;
                         dragPartRef = p;
                         dragStartCp = cp; CaptureDragStart(p, sx, sy);
+                        RecordUndo("移動"); // v52: ドラッグ開始時に1回だけ記録する
                         GUIUtility.hotControl = cid;
                     }
                     started = true;
@@ -1112,6 +1293,35 @@ public class UiSettingsWindow : EditorWindow
         EditorGUI.DrawRect(new Rect(r.x, r.yMax - thickness, r.width, thickness), color);
         EditorGUI.DrawRect(new Rect(r.x, r.y, thickness, r.height), color);
         EditorGUI.DrawRect(new Rect(r.xMax - thickness, r.y, thickness, r.height), color);
+    }
+
+    // v52: 比較表示。保存済み設定（settings）の部品矩形を、灰色の破線枠で
+    // 編集中のプレビューへ重ねる。矩形計算は ComputePvParts を共用する。
+    private void DrawSavedOverlay(float resW, float resH)
+    {
+        if (settings == null) return;
+        var savedParts = ComputePvParts(settings, resW, resH);
+        var gray = new Color(0.55f, 0.55f, 0.55f, 0.9f);
+        foreach (var p in savedParts) PvDashedFrame(LR(p.rect), gray);
+    }
+
+    // 破線の枠線（比較表示の保存済み矩形用。通常の枠線と区別するためのもの）。
+    private static void PvDashedFrame(Rect r, Color color)
+    {
+        if (r.width < 4f || r.height < 4f) return;
+        const float dash = 6f, gap = 4f, t = 1.5f;
+        for (float x = r.x; x < r.xMax; x += dash + gap)
+        {
+            float w = Mathf.Min(dash, r.xMax - x);
+            EditorGUI.DrawRect(new Rect(x, r.y, w, t), color);
+            EditorGUI.DrawRect(new Rect(x, r.yMax - t, w, t), color);
+        }
+        for (float y = r.y; y < r.yMax; y += dash + gap)
+        {
+            float h = Mathf.Min(dash, r.yMax - y);
+            EditorGUI.DrawRect(new Rect(r.x, y, t, h), color);
+            EditorGUI.DrawRect(new Rect(r.xMax - t, y, t, h), color);
+        }
     }
 
     // ---------- プレビューの部品描画 ----------
@@ -1594,6 +1804,7 @@ public class UiSettingsWindow : EditorWindow
                 "シーンに生成済みのUIが見つからないため、取り込めませんでした。", "OK");
             return;
         }
+        RecordUndo("シーンの現在値を取り込む");
         int count = 0;
         foreach (var b in part.rects)
         {
