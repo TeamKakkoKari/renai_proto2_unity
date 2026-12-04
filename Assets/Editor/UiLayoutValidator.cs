@@ -17,6 +17,9 @@ using UnityEngine;
 //
 // v54: 吹き出し内の名前・セリフについて、位置オフセット適用後の矩形が
 // 吹き出しの枠内に収まるかのチェックを追加した。
+// v55: パネル専用色（部品ごとの背景色の上書き）のアルファが低すぎる場合の
+// チェックを追加した（スイッチ ON の部品だけが対象。OFF のときは従来色で
+// 問題にならないため数えない）。
 public static class UiLayoutValidator
 {
     // 境界がぴったり接する配置（タイマーバーの下端448＝パレット上端448など）を
@@ -535,6 +538,26 @@ public static class UiLayoutValidator
             if (!reasonFits)
                 ctx.Issue("fit-eval-reason", P("eval") + "想定最長の理由文がカードの理由欄に収まりません");
         }
+
+        // v55: パネル専用色の透明度（アルファ過小）
+        CheckPanelAlpha(ctx, "topbar", S.topBarPanelColorOverride, S.topBarPanelColor);
+        CheckPanelAlpha(ctx, "bubble", S.bubblePanelColorOverride, S.bubblePanelColor);
+        CheckPanelAlpha(ctx, "ask", S.askPanelPanelColorOverride, S.askPanelPanelColor);
+        CheckPanelAlpha(ctx, "palette", S.palettePanelColorOverride, S.palettePanelColor);
+        CheckPanelAlpha(ctx, "eval", S.evalCardPanelColorOverride, S.evalCardPanelColor);
+    }
+
+    // v55: パネル専用色のアルファが低すぎないかを見る。スイッチ OFF のときは
+    // 従来の生成色が使われて問題にならないため、チェック自体を数えない。
+    // ロック中の部品は Active で対象外になる。
+    private static void CheckPanelAlpha(Ctx ctx, string part, bool useOverride, Color color)
+    {
+        if (!ctx.Active(part) || !useOverride) return;
+        ctx.Count();
+        if (color.a < 0.2f)
+            ctx.Issue("alpha-panel:" + part,
+                P(part) + "パネルの専用色が透明すぎます（アルファ " + color.a.ToString("0.00") +
+                " < 0.20）。背景に溶け込んで、パネル上の文字が読みにくくなるおそれがあります");
     }
 
     // MainGame.LayoutBubble と同じ組み立てで、想定最長文のときの吹き出し高さを出す。
