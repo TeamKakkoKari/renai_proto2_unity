@@ -14,28 +14,15 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   referenceWidth: 1280
   referenceHeight: 720
-<<<<<<< HEAD
   bubbleX: 16
   bubbleY: 92
   bubbleWidth: 400
-=======
-<<<<<<< HEAD
-  bubbleX: 233
-  bubbleY: 59
-  bubbleWidth: 602
-=======
-  bubbleX: 32
-  bubbleY: 92
-  bubbleWidth: 334
->>>>>>> 8aceff05e3c5448902b196ae048c0f1d3ce437da
->>>>>>> be53ac7a434799c87394402d77f94f0241f600f9
   bubblePadding: 16
   bubbleTopPadding: 12
   nameFontSize: 24
   nameHeight: 40
   nameColorOverride: 0
   nameTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
-<<<<<<< HEAD
   nameOffsetX: 11
   nameOffsetY: 0
   personalityFontSize: 13
@@ -45,22 +32,13 @@ MonoBehaviour:
   dialogueColorOverride: 0
   dialogueTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
   dialogueOffsetX: 17
-=======
-  nameOffsetX: 1
-  nameOffsetY: -33
-  personalityFontSize: 8
-  personalityMinFontSize: 15
-  dialogueFontSize: 40
-  dialogueMinFontSize: 25
-  dialogueColorOverride: 0
-  dialogueTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
-  dialogueOffsetX: 10
->>>>>>> be53ac7a434799c87394402d77f94f0241f600f9
   dialogueOffsetY: 0
   nextButtonWidth: 128
   nextButtonHeight: 36
   nextButtonFontSize: 16
   bubbleLocked: 0
+  bubblePanelColorOverride: 0
+  bubblePanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
   portraitX: 450
   portraitY: 60
   portraitWidth: 380
@@ -72,8 +50,10 @@ MonoBehaviour:
   statusPillHeight: 44
   statusFontSize: 15
   topBarLocked: 0
-  askPanelX: 845
-  askPanelY: 364
+  topBarPanelColorOverride: 0
+  topBarPanelColor: {r: 0.05, g: 0.06, b: 0.12, a: 0.95}
+  askPanelX: 800
+  askPanelY: 92
   askPanelWidth: 464
   askPanelHeight: 340
   chipsAreaWidth: 424
@@ -83,6 +63,8 @@ MonoBehaviour:
   speakButtonHeight: 54
   speakButtonFontSize: 24
   askPanelLocked: 0
+  askPanelPanelColorOverride: 0
+  askPanelPanelColor: {r: 0.1, g: 0.11, b: 0.18, a: 0.96}
   paletteX: 16
   paletteY: 448
   paletteWidth: 944
@@ -105,20 +87,22 @@ MonoBehaviour:
   paletteRows: 3
   wordButtonFontSize: 15
   paletteLocked: 0
-<<<<<<< HEAD
-  evalCardX: 900
-  evalCardY: 448
-  evalCardWidth: 360
-=======
+  palettePanelColorOverride: 0
+  palettePanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
   evalCardX: 972
-  evalCardY: 67
+  evalCardY: 448
   evalCardWidth: 288
->>>>>>> be53ac7a434799c87394402d77f94f0241f600f9
   evalCardHeight: 256
   evalTitleFontSize: 17
   evalFontSize: 17
   evalReasonFontSize: 13
+  evalValueColorOverride: 0
+  evalValueTextColor: {r: 0.16, g: 0.12, b: 0.1, a: 1}
+  evalValueOffsetX: 0
+  evalValueOffsetY: 0
   evalCardLocked: 0
+  evalCardPanelColorOverride: 0
+  evalCardPanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
   baseFont: {fileID: 0}
   textColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
   buttonTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
