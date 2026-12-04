@@ -858,6 +858,15 @@ public class MainGame : MonoBehaviour
         return (S.dialogueColorOverride && !S.bubbleLocked) ? S.dialogueTextColor : fallback;
     }
 
+    // v55: パネル背景の専用色。部品ごとのスイッチ ON かつその部品がロック
+    // されていないときだけ設定色を使い、それ以外は呼び出し側が渡した従来の
+    // 生成色をそのまま返す。スイッチ OFF のときは従来と完全に同じ色になる。
+    // なお MkPanel はシーン再利用時に色を変えないため、色が効くのは新規生成時。
+    private Color PanelCol(bool useOverride, Color settingColor, bool locked, Color fallback)
+    {
+        return (useOverride && !locked) ? settingColor : fallback;
+    }
+
     private void LayoutBubble()
     {
         if (bubblePanel == null || nameLabel == null || personalityLabel == null || dialogueLabel == null) return;
@@ -1286,7 +1295,7 @@ public class MainGame : MonoBehaviour
         var top = SetRect(FindOrNew(root, "TopBar").GetComponent<RectTransform>(), 0, 0, S.referenceWidth, S.referenceHeight).transform;
         // v23: 上部に濃い帯を追加（タイトル/ピルが背景・立ち絵に浮かないように）。
         // 新規要素なので preserveLayout に関わらず帯の配置をここで確定する。
-        var topBand = MkPanelTopBand(top, new Color(0.05f, 0.06f, 0.12f, 0.95f), S.topBarHeight, "TopBand");
+        var topBand = MkPanelTopBand(top, PanelCol(S.topBarPanelColorOverride, S.topBarPanelColor, S.topBarLocked, new Color(0.05f, 0.06f, 0.12f, 0.95f)), S.topBarHeight, "TopBand"); // v55: パネル専用色
         topBand.raycastTarget = false;
         var tbRt = topBand.rectTransform;
         tbRt.anchorMin = new Vector2(0, 1); tbRt.anchorMax = new Vector2(1, 1);
@@ -1350,7 +1359,7 @@ public class MainGame : MonoBehaviour
     {
         currentPart = UiPart.EvalCard; // v43
         // 右下の「今回の評価」カード（参考画像風）
-        var card = MkPanelA(root, new Color(0.98f, 0.96f, 0.90f, 0.97f), S.evalCardX, S.evalCardY, S.evalCardWidth, S.evalCardHeight, 1, 0, "EvalCard");
+        var card = MkPanelA(root, PanelCol(S.evalCardPanelColorOverride, S.evalCardPanelColor, S.evalCardLocked, new Color(0.98f, 0.96f, 0.90f, 0.97f)), S.evalCardX, S.evalCardY, S.evalCardWidth, S.evalCardHeight, 1, 0, "EvalCard"); // v55: パネル専用色
         card.raycastTarget = false;
         var ct = card.transform;
         var title = MkLabel(ct, "✨ 今回の評価 ✨", S.evalTitleFontSize, new Color(0.35f, 0.28f, 0.15f), 0, 10, S.evalCardWidth, 24, TextAnchor.MiddleCenter, "EvalTitle");
@@ -1386,7 +1395,7 @@ public class MainGame : MonoBehaviour
         // 左上の吹き出し
         // v23: 初期サイズは2行想定。実行時は LayoutBubble() が文字量に合わせて組み直す。
         currentPart = UiPart.Bubble; // v43
-        var bubble = MkPanel(pt, new Color(0.98f, 0.96f, 0.90f, 0.97f), S.bubbleX, S.bubbleY, S.bubbleWidth, 280, "SpeechBubble"); // v29: 初期高さ212→280
+        var bubble = MkPanel(pt, PanelCol(S.bubblePanelColorOverride, S.bubblePanelColor, S.bubbleLocked, new Color(0.98f, 0.96f, 0.90f, 0.97f)), S.bubbleX, S.bubbleY, S.bubbleWidth, 280, "SpeechBubble"); // v55: パネル専用色 // v29: 初期高さ212→280
         bubble.raycastTarget = false;
         bubblePanel = bubble;
         nameLabel = MkLabel(pt, "", S.nameFontSize, NameColor(new Color(0.25f, 0.45f, 0.25f)), S.bubbleX + S.bubblePadding, 102, S.bubbleWidth - 2f * S.bubblePadding, S.nameHeight, TextAnchor.UpperLeft, "NameLabel"); // v29: 28→40
@@ -1404,7 +1413,7 @@ public class MainGame : MonoBehaviour
         SetRectStretch(askGroup.GetComponent<RectTransform>(), 0, 0, 0, 0);
         var at = askGroup.transform;
         currentPart = UiPart.AskPanel; // v43
-        var sayPanel = MkPanelA(at, new Color(0.10f, 0.11f, 0.18f, 0.96f), S.askPanelX, S.askPanelY, S.askPanelWidth, S.askPanelHeight, 1, 1, "SayPanel");
+        var sayPanel = MkPanelA(at, PanelCol(S.askPanelPanelColorOverride, S.askPanelPanelColor, S.askPanelLocked, new Color(0.10f, 0.11f, 0.18f, 0.96f)), S.askPanelX, S.askPanelY, S.askPanelWidth, S.askPanelHeight, 1, 1, "SayPanel"); // v55: パネル専用色
         sayPanelImg = sayPanel;
         sayPanel.raycastTarget = false;
         var sayTitle = MkLabelA(at, "✏ あなたの発言", 16, new Color(0.95f, 0.96f, 1f), 820, 106, 300, 28, 1, 1, TextAnchor.UpperLeft, "SayTitleLabel"); // v29: 20→28
@@ -1426,7 +1435,7 @@ public class MainGame : MonoBehaviour
         speakButton = MkButtonA(at, "✨ 発言する ▶", S.speakButtonFontSize, 820, 320, S.speakButtonWidth, S.speakButtonHeight, () => DoSpeak(false), 1, 1, "SpeakButton");
         speakButton.GetComponent<Image>().color = new Color(0.20f, 0.42f, 0.24f); // v25: 色だけはシーンでも上書きする（白文字のコントラストのため。位置・大きさは変えない）
         currentPart = UiPart.Palette; // v43
-        var palPanel = MkPanelA(at, new Color(0.98f, 0.96f, 0.90f, 0.97f), S.paletteX, S.paletteY, S.paletteWidth, S.paletteHeight, 0, 0, "PalettePanel");
+        var palPanel = MkPanelA(at, PanelCol(S.palettePanelColorOverride, S.palettePanelColor, S.paletteLocked, new Color(0.98f, 0.96f, 0.90f, 0.97f)), S.paletteX, S.paletteY, S.paletteWidth, S.paletteHeight, 0, 0, "PalettePanel"); // v55: パネル専用色
         palPanel.raycastTarget = false;
         tabsArea = SetRectForce(FindOrNew(at, "Tabs").GetComponent<RectTransform>(), S.paletteX + 16f, S.tabAreaY, S.tabAreaWidth, S.tabAreaHeight); // v41: 検索バーを高くしたぶん下へ（強制）
         BuildSearchField(at, S.paletteX + 16f, S.paletteY + 2f, S.searchFieldWidth, S.searchBarHeight); // v41: 検索バーをさらに高く（v40: 42→56）
@@ -1731,8 +1740,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v54 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v54 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v55 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v55 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
