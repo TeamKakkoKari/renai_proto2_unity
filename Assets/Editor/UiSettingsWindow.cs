@@ -16,6 +16,9 @@ using UnityEngine.UI;
 // 対象からも外れ、入力は無効化される（シーン側の個別変更が優先される）。
 // v45: 第3段階として、ウィンドウ下部に「検証を実行」ボタンと結果エリアを追加。
 // 検証本体は UiLayoutValidator（設定値から再計算する決定的なチェック）。
+// v49: フッターと検証の間に「予想プレビュー」を追加。シーンの有無・再生状態に
+// 依存せず、作業コピーの現在値だけから会話画面の予想図を描く（変更が反映
+// されるかどうかを、再生しなくても目で確認できるようにするため）。
 public class UiSettingsWindow : EditorWindow
 {
     private const string AssetPath = "Assets/Resources/settings/UiSettings.asset";
@@ -77,7 +80,7 @@ public class UiSettingsWindow : EditorWindow
             fields = new[] { "bubbleX", "bubbleY", "bubbleWidth", "bubblePadding", "bubbleTopPadding",
                 "nameFontSize", "nameHeight", "personalityFontSize", "personalityMinFontSize",
                 "dialogueFontSize", "dialogueMinFontSize", "nextButtonWidth", "nextButtonHeight", "nextButtonFontSize" },
-            note = "余白と最小文字サイズは、実行時に文字量へ合わせて吹き出しを組み直すための値です（プレビューには反映されません）。吹き出しの高さはセリフ量で自動計算されるため、設定項目はありません。",
+            note = "余白と最小文字サイズは、実行時に文字量へ合わせて吹き出しを組み直すための値です（シーンプレビューには反映されませんが、予想プレビューには余白が反映されます）。吹き出しの高さはセリフ量で自動計算されるため、設定項目はありません。",
         };
         bubble.rects.Add(new RectBinding { objName = "SpeechBubble", xField = "bubbleX", yField = "bubbleY", wField = "bubbleWidth" });
         bubble.rects.Add(new RectBinding { objName = "NameLabel", hField = "nameHeight" });
@@ -309,11 +312,11 @@ public class UiSettingsWindow : EditorWindow
 
         if (EditorApplication.isPlaying)
         {
-            EditorGUILayout.HelpBox("再生中はプレビューを反映しません。値の編集と保存のみできます（再生を止めるとプレビューできます）。", MessageType.Warning);
+            EditorGUILayout.HelpBox("再生中はシーンプレビューを反映しません。値の編集と保存、予想プレビューの確認ができます（再生を止めるとシーンプレビューもできます）。", MessageType.Warning);
         }
         else if (FindSceneRoot() == null)
         {
-            EditorGUILayout.HelpBox("シーンに生成済みのUIが見つかりません。「RenaiProto2 > UIをシーンに生成」で生成すると、変更がその場でプレビューされます（今は保存のみ行います）。", MessageType.Info);
+            EditorGUILayout.HelpBox("シーンに生成済みのUIが見つかりません。「RenaiProto2 > UIをシーンに生成」で生成すると、変更がその場でシーンプレビューされます（今は保存と予想プレビューのみ行います）。", MessageType.Info);
         }
         if (captureMessage != null) EditorGUILayout.HelpBox(captureMessage, MessageType.Info);
 
@@ -326,6 +329,7 @@ public class UiSettingsWindow : EditorWindow
         EditorGUILayout.EndScrollView();
 
         DrawFooter();
+        DrawExpectedPreview();
         DrawValidation();
     }
 
@@ -416,6 +420,285 @@ public class UiSettingsWindow : EditorWindow
         }
         if (GUILayout.Button("設定を保存")) SaveSettings();
         EditorGUILayout.EndHorizontal();
+    }
+
+    // ---------- 予想プレビュー（v49） ----------
+
+    // 作業コピーの現在値だけから、会話画面の予想図をウィンドウ内に描く。
+    // シーンの有無・再生状態には依存しない（シーン側の値は一切読まない）。
+    // 座標は UiLayoutValidator と同じ設計座標系（referenceWidth×referenceHeight、
+    // 左上原点）で組み立て、ウィンドウ幅に合わせて一律に縮小する。
+    // 吹き出しの高さは MainGame.LayoutBubble と同じ考え方で、サンプル文の
+    // 行数から見積もる（文字幅の係数は検証と同じ: 全角=fs×1.08、半角=fs×0.58、
+    // 行高=fs×1.50）。値の編集は OnWorkingChanged→Repaint 経由で即座に追従する。
+
+    private const string PreviewNameSample = "リーリア";
+    private const string PreviewPersonalitySample = "とても嬉しそうにしています。";
+    private const string PreviewDialogueSample = "こんにちは。今日は森の奥で薬草を集めるのを、手伝ってくれませんか？";
+
+    private void DrawExpectedPreview()
+    {
+        var s = working;
+        EditorGUILayout.Space(8f);
+        EditorGUILayout.LabelField("予想プレビュー（設定値から描いた会話画面の予想図）", EditorStyles.boldLabel);
+
+        float refW = Mathf.Max(100f, s.referenceWidth);
+        float refH = Mathf.Max(100f, s.referenceHeight);
+        float scale = Mathf.Max(0.05f, (position.width - 20f) / refW);
+        var area = EditorGUILayout.GetControlRect(false, refH * scale);
+        int labelFs = Mathf.Clamp(Mathf.RoundToInt(30f * scale), 8, 13);
+        var border = new Color(0.30f, 0.30f, 0.30f);
+        var ink = new Color(0.22f, 0.18f, 0.14f);
+        var white = new Color(0.96f, 0.96f, 0.96f);
+
+        // 画面背景
+        EditorGUI.DrawRect(area, new Color(0.66f, 0.78f, 0.90f));
+
+        // 立ち絵（背景レイヤーなので先に描く）
+        PvBox(area, scale, s.portraitX, s.portraitY, s.portraitWidth, s.portraitHeight,
+            PvFill(s.portraitLocked, new Color(0.87f, 0.80f, 0.93f)), border);
+        PvPartName(area, scale, labelFs, s.portraitX, s.portraitY, s.portraitWidth, s.portraitHeight,
+            "立ち絵", s.portraitLocked, ink, TextAnchor.MiddleCenter);
+
+        // 上部バー（帯＋ステータスピル2つ）
+        PvBox(area, scale, 0, 0, refW, s.topBarHeight,
+            PvFill(s.topBarLocked, new Color(0.23f, 0.23f, 0.27f)), border);
+        PvPartName(area, scale, labelFs, 0, 0, 300, s.topBarHeight,
+            "上部バー", s.topBarLocked, white, TextAnchor.MiddleLeft);
+        int pillFs = Mathf.Max(8, Mathf.RoundToInt(s.statusFontSize * scale));
+        PvBox(area, scale, 588, 8, s.statusPillWidth, s.statusPillHeight,
+            PvFill(s.topBarLocked, white), border);
+        PvLabel(PvRect(area, scale, 588, 8, s.statusPillWidth, s.statusPillHeight),
+            "好感度", pillFs, ink, TextAnchor.MiddleCenter, false);
+        PvBox(area, scale, 836, 8, s.statusPillWidth, s.statusPillHeight,
+            PvFill(s.topBarLocked, white), border);
+        PvLabel(PvRect(area, scale, 836, 8, s.statusPillWidth, s.statusPillHeight),
+            "面白さ", pillFs, ink, TextAnchor.MiddleCenter, false);
+
+        // 吹き出し（名前・評価見出し・セリフのサンプルを内側に描く）
+        float bubbleH, persH, dlgH;
+        int persFs, dlgFs;
+        PreviewBubbleLayout(s, out bubbleH, out persH, out dlgH, out persFs, out dlgFs);
+        PvBox(area, scale, s.bubbleX, s.bubbleY, s.bubbleWidth, bubbleH,
+            PvFill(s.bubbleLocked, new Color(0.99f, 0.97f, 0.90f)), border);
+        float boxW = s.bubbleWidth - 2f * s.bubblePadding;
+        float textX = s.bubbleX + s.bubblePadding;
+        float nameY = s.bubbleY + s.bubbleTopPadding;
+        PvLabel(PvRect(area, scale, textX, nameY, boxW, s.nameHeight),
+            PreviewNameSample, Mathf.Max(8, Mathf.RoundToInt(s.nameFontSize * scale)),
+            new Color(0.25f, 0.45f, 0.25f), TextAnchor.UpperLeft, true);
+        float persY = nameY + s.nameHeight + 4f;
+        PvWrapText(PvRect(area, scale, textX, persY, boxW, persH),
+            PreviewPersonalitySample, Mathf.Max(8, Mathf.RoundToInt(persFs * scale)),
+            new Color(0.32f, 0.28f, 0.22f));
+        float dlgY = persY + persH + 8f;
+        PvWrapText(PvRect(area, scale, textX, dlgY, boxW, dlgH),
+            PreviewDialogueSample, Mathf.Max(8, Mathf.RoundToInt(dlgFs * scale)), ink);
+        float nextX = s.bubbleX + s.bubbleWidth - s.bubblePadding - s.nextButtonWidth;
+        float nextY = s.bubbleY + bubbleH - 12f - s.nextButtonHeight;
+        PvBox(area, scale, nextX, nextY, s.nextButtonWidth, s.nextButtonHeight, white, border);
+        PvLabel(PvRect(area, scale, nextX, nextY, s.nextButtonWidth, s.nextButtonHeight),
+            "つぎへ ▼", Mathf.Max(8, Mathf.RoundToInt(s.nextButtonFontSize * scale)),
+            ink, TextAnchor.MiddleCenter, false);
+
+        // 発言パネル（＋チップ欄の枠）
+        PvBox(area, scale, s.askPanelX, s.askPanelY, s.askPanelWidth, s.askPanelHeight,
+            PvFill(s.askPanelLocked, new Color(0.94f, 0.95f, 0.92f)), border);
+        PvPartName(area, scale, labelFs, s.askPanelX, s.askPanelY, s.askPanelWidth, s.askPanelHeight,
+            "発言パネル", s.askPanelLocked, ink, TextAnchor.UpperLeft);
+        float chipsX = s.askPanelX + 16f, chipsY = s.askPanelY + 38f;
+        float chipsW = s.chipsAreaWidth + 8f, chipsH = s.chipsAreaHeight + 8f;
+        PvBox(area, scale, chipsX, chipsY, chipsW, chipsH,
+            PvFill(s.askPanelLocked, new Color(0.85f, 0.88f, 0.85f)), border);
+        PvPartName(area, scale, labelFs, chipsX, chipsY, chipsW, chipsH,
+            "チップ欄", false, ink, TextAnchor.UpperLeft);
+
+        // パレット（検索バー・検索ボタン・タブ欄・単語グリッド）
+        PvBox(area, scale, s.paletteX, s.paletteY, s.paletteWidth, s.paletteHeight,
+            PvFill(s.paletteLocked, new Color(0.90f, 0.90f, 0.87f)), border);
+        float searchY = s.paletteY + 2f;
+        PvBox(area, scale, s.paletteX + 16f, searchY, s.searchFieldWidth, s.searchBarHeight,
+            PvFill(s.paletteLocked, white), border);
+        PvLabel(PvRect(area, scale, s.paletteX + 16f, searchY, s.searchFieldWidth, s.searchBarHeight),
+            "検索", Mathf.Max(8, Mathf.RoundToInt(s.searchFontSize * scale)),
+            ink, TextAnchor.MiddleLeft, false);
+        float convX = s.paletteX + 16f + s.searchFieldWidth + 8f;
+        PvBox(area, scale, convX, searchY, s.searchButtonWidth, s.searchBarHeight,
+            PvFill(s.paletteLocked, new Color(0.82f, 0.86f, 0.93f)), border);
+        PvLabel(PvRect(area, scale, convX, searchY, s.searchButtonWidth, s.searchBarHeight),
+            "単語にする", Mathf.Max(8, Mathf.RoundToInt(s.searchButtonFontSize * scale)),
+            ink, TextAnchor.MiddleCenter, false);
+        float freeX = convX + s.searchButtonWidth + 8f;
+        PvBox(area, scale, freeX, searchY, s.searchButtonWidth, s.searchBarHeight,
+            PvFill(s.paletteLocked, new Color(0.82f, 0.86f, 0.93f)), border);
+        PvLabel(PvRect(area, scale, freeX, searchY, s.searchButtonWidth, s.searchBarHeight),
+            "そのまま使う", Mathf.Max(8, Mathf.RoundToInt(s.searchButtonFontSize * scale)),
+            ink, TextAnchor.MiddleCenter, false);
+        PvBox(area, scale, s.paletteX + 16f, s.tabAreaY, s.tabAreaWidth, s.tabAreaHeight,
+            PvFill(s.paletteLocked, new Color(0.82f, 0.86f, 0.93f)), border);
+        PvPartName(area, scale, labelFs, s.paletteX + 16f, s.tabAreaY, s.tabAreaWidth, s.tabAreaHeight,
+            "タブ欄", false, ink, TextAnchor.UpperLeft);
+        // 単語グリッド: 枠の中にセルを簡易に描く（MainGame のセル計算と同じ）
+        int cols = Mathf.Max(1, s.paletteColumns);
+        int rows = Mathf.Max(1, s.paletteRows);
+        float cellW = s.paletteGridWidth / cols;
+        float cellH = Mathf.Min(44f, s.paletteGridHeight / rows);
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                PvBox(area, scale,
+                    s.paletteX + 16f + c * cellW + 5f, s.paletteGridY + r * cellH + 3f,
+                    Mathf.Min(cellW - 10f, 300f), Mathf.Max(1f, cellH - 6f),
+                    PvFill(s.paletteLocked, new Color(0.97f, 0.97f, 0.95f)), border);
+            }
+        }
+        // パレットの部品名は、グリッドの下に空きがあるときだけそこへ置く（重なり防止）
+        float gridBottom = s.paletteGridY + s.paletteGridHeight;
+        if (s.paletteY + s.paletteHeight >= gridBottom + 30f)
+        {
+            PvPartName(area, scale, labelFs, s.paletteX + 16f, gridBottom + 4f, 300f, 26f,
+                "単語パレット", s.paletteLocked, ink, TextAnchor.UpperLeft);
+        }
+
+        // 評価カード
+        PvBox(area, scale, s.evalCardX, s.evalCardY, s.evalCardWidth, s.evalCardHeight,
+            PvFill(s.evalCardLocked, new Color(0.98f, 0.93f, 0.85f)), border);
+        PvPartName(area, scale, labelFs, s.evalCardX, s.evalCardY, s.evalCardWidth, s.evalCardHeight,
+            "評価カード", s.evalCardLocked, ink, TextAnchor.UpperLeft);
+
+        EditorGUILayout.LabelField("凡例：灰色の部品はロック中です（シーン側の値が優先されます）。", EditorStyles.label);
+        EditorGUILayout.LabelField("設定値から描いた予想図です。ゲームへの反映は再生開始時です。", EditorStyles.label);
+    }
+
+    // ロック中の部品はグレーで描く（値そのものは作業コピーの値を使う）。
+    private static Color PvFill(bool locked, Color normal)
+    {
+        return locked ? new Color(0.62f, 0.62f, 0.62f) : normal;
+    }
+
+    // 設計座標（左上原点）→プレビュー座標への変換。
+    private static Rect PvRect(Rect area, float scale, float x, float y, float w, float h)
+    {
+        return new Rect(area.x + x * scale, area.y + y * scale, w * scale, h * scale);
+    }
+
+    // 枠線つきの矩形（外側に枠線色、内側に塗り色）。
+    private static void PvBox(Rect area, float scale, float x, float y, float w, float h,
+        Color fill, Color border)
+    {
+        var outer = PvRect(area, scale, x, y, w, h);
+        if (outer.width < 2f || outer.height < 2f) return;
+        EditorGUI.DrawRect(outer, border);
+        EditorGUI.DrawRect(new Rect(outer.x + 1f, outer.y + 1f,
+            Mathf.Max(0f, outer.width - 2f), Mathf.Max(0f, outer.height - 2f)), fill);
+    }
+
+    // 部品名の小さなラベル。部品の内側にだけ置き、収まらない場合は描かない
+    // （UI厳守事項: 文字の重なり・はみ出しを出さない）。
+    private static void PvPartName(Rect area, float scale, int labelFs,
+        float x, float y, float w, float h, string name, bool locked, Color color, TextAnchor anchor)
+    {
+        string text = name;
+        if (locked)
+        {
+            string withLock = name + "（ロック中）";
+            if (PreviewTextW(withLock, labelFs) <= w * scale - 10f) text = withLock;
+        }
+        var r = PvRect(area, scale, x, y, w, h);
+        Rect lr;
+        if (anchor == TextAnchor.MiddleCenter) lr = r;
+        else if (anchor == TextAnchor.MiddleLeft)
+            lr = new Rect(r.x + 4f, r.y, Mathf.Max(0f, r.width - 8f), r.height);
+        else
+            lr = new Rect(r.x + 4f, r.y + 2f, Mathf.Max(0f, r.width - 8f), labelFs + 4f);
+        PvLabel(lr, text, labelFs, color, anchor, false);
+    }
+
+    // 単一行ラベル。推定の文字幅が枠を超える場合は描かない（はみ出し防止）。
+    private static void PvLabel(Rect r, string text, int fontSize, Color color,
+        TextAnchor anchor, bool bold)
+    {
+        if (r.width < 10f || r.height < fontSize + 2f) return;
+        if (PreviewTextW(text, fontSize) > r.width - 2f) return;
+        var style = new GUIStyle();
+        style.fontSize = fontSize;
+        style.wordWrap = false;
+        style.alignment = anchor;
+        style.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+        style.normal.textColor = color;
+        GUI.Label(r, text, style);
+    }
+
+    // 折り返しありの本文（吹き出し内のサンプル文用）。
+    private static void PvWrapText(Rect r, string text, int fontSize, Color color)
+    {
+        if (r.width < 20f || r.height < fontSize + 2f) return;
+        var style = new GUIStyle();
+        style.fontSize = fontSize;
+        style.wordWrap = true;
+        style.alignment = TextAnchor.UpperLeft;
+        style.normal.textColor = color;
+        GUI.Label(r, text, style);
+    }
+
+    // MainGame.LayoutBubble と同じ組み立てで、サンプル文のときの吹き出し高さと
+    // 内側の各要素の高さ・フォントサイズを見積もる。
+    private static void PreviewBubbleLayout(UiSettings s,
+        out float bubbleH, out float persH, out float dlgH, out int persFs, out int dlgFs)
+    {
+        float boxW = s.bubbleWidth - 2f * s.bubblePadding;
+        int persLines;
+        PreviewFitLines(PreviewPersonalitySample, s.personalityFontSize, s.personalityMinFontSize,
+            boxW, 3, out persFs, out persLines);
+        persH = Mathf.Max(30f, persLines * persFs * 1.5f + 12f);
+        int dlgLines;
+        PreviewFitLines(PreviewDialogueSample, s.dialogueFontSize, s.dialogueMinFontSize,
+            boxW, 5, out dlgFs, out dlgLines);
+        dlgH = Mathf.Max(44f, dlgLines * dlgFs * 1.5f + 16f);
+        float y = s.bubbleTopPadding + s.nameHeight + 4f + persH + 8f;
+        // 実行時と同じく、吹き出し全体が上限340pxを超える場合はフォントを下げて見積もる
+        while (dlgFs > s.dialogueMinFontSize && y + dlgH + 8f + s.nextButtonHeight + 20f > 340f)
+        {
+            dlgFs--;
+            dlgLines = PreviewLines(PreviewDialogueSample, dlgFs, boxW);
+            dlgH = Mathf.Max(44f, dlgLines * dlgFs * 1.5f + 16f);
+        }
+        bubbleH = y + dlgH + 8f + s.nextButtonHeight + 20f;
+    }
+
+    // UiLayoutValidator / MainGame.TextWidthPx と同じ文字幅の見積もり。
+    private static float PreviewTextW(string text, int fontSize)
+    {
+        if (string.IsNullOrEmpty(text)) return 0f;
+        float w = 0f;
+        foreach (char c in text)
+        {
+            if (c == '\n') continue;
+            w += (c < 128) ? fontSize * 0.58f : fontSize * 1.08f;
+        }
+        return w;
+    }
+
+    private static int PreviewLines(string text, int fontSize, float boxW)
+    {
+        if (string.IsNullOrEmpty(text) || boxW <= 0f) return 1;
+        int lines = 0;
+        foreach (string part in text.Split('\n'))
+            lines += Mathf.Max(1, Mathf.CeilToInt(PreviewTextW(part, fontSize) / boxW));
+        return Mathf.Max(1, lines);
+    }
+
+    private static void PreviewFitLines(string text, int baseSize, int minSize, float boxW,
+        int maxLines, out int fontSize, out int lines)
+    {
+        for (int f = baseSize; f >= minSize; f--)
+        {
+            int n = PreviewLines(text, f, boxW);
+            if (n <= maxLines) { fontSize = f; lines = n; return; }
+        }
+        fontSize = minSize;
+        lines = PreviewLines(text, minSize, boxW);
     }
 
     // ---------- レイアウト検証（v45: 第3段階） ----------
