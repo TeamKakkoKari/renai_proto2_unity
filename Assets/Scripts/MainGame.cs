@@ -845,6 +845,19 @@ public class MainGame : MonoBehaviour
     // はみ出すことがあった。子にすれば、吹き出しの位置・大きさが変わっても文字は
     // 必ず吹き出しの中（左右16px・上10pxの余白つき）に収まる。ランタイムだけの
     // 付け替えで、シーン自体は変えない（次にシーン生成しても、また付け替え直す）。
+    // v54: 名前・セリフの専用色。スイッチ ON かつ吹き出しがロックされていない
+    // ときだけ専用色を使い、それ以外は呼び出し側が渡した従来の色をそのまま返す。
+    // スイッチ OFF のときは従来と完全に同じ色になる。
+    private Color NameColor(Color fallback)
+    {
+        return (S.nameColorOverride && !S.bubbleLocked) ? S.nameTextColor : fallback;
+    }
+
+    private Color DialogueColor(Color fallback)
+    {
+        return (S.dialogueColorOverride && !S.bubbleLocked) ? S.dialogueTextColor : fallback;
+    }
+
     private void LayoutBubble()
     {
         if (bubblePanel == null || nameLabel == null || personalityLabel == null || dialogueLabel == null) return;
@@ -866,10 +879,10 @@ public class MainGame : MonoBehaviour
         float y = padTop; // 吹き出し内座標（上端からの距離）
         nameLabel.resizeTextForBestFit = false;
         if (!S.bubbleLocked) nameLabel.fontSize = S.nameFontSize; // v43: ロック時はシーン側の文字サイズを尊重
-        nameLabel.color = new Color(0.25f, 0.45f, 0.25f);
+        nameLabel.color = NameColor(new Color(0.25f, 0.45f, 0.25f)); // v54: 専用色スイッチ対応（OFF時は従来色）
         nameLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
         nameLabel.verticalOverflow = VerticalWrapMode.Overflow; // v29
-        SetRectForce(nameLabel.rectTransform, padX, y, boxW, S.nameHeight); // v29: 24pxの名前は28pxでは足りない（31.7px必要）→40px
+        SetRectForce(nameLabel.rectTransform, padX + S.nameOffsetX, y + S.nameOffsetY, boxW, S.nameHeight); // v54: 名前オフセット // v29: 24pxの名前は28pxでは足りない（31.7px必要）→40px
         y += S.nameHeight + 4f;
         float persH = 0f;
         if (personalityLabel.gameObject.activeSelf && !string.IsNullOrEmpty(personalityLabel.text))
@@ -922,9 +935,10 @@ public class MainGame : MonoBehaviour
         fullText = dlgWrapped;
         dialogueLabel.resizeTextForBestFit = false;
         dialogueLabel.fontSize = dlgFs;
+        if (S.dialogueColorOverride && !S.bubbleLocked) dialogueLabel.color = S.dialogueTextColor; // v54: 専用色スイッチ ON のときだけ適用
         dialogueLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
         dialogueLabel.verticalOverflow = VerticalWrapMode.Overflow; // v29
-        SetRectForce(dialogueLabel.rectTransform, padX, y, boxW, dlgH);
+        SetRectForce(dialogueLabel.rectTransform, padX + S.dialogueOffsetX, y + S.dialogueOffsetY, boxW, dlgH); // v54: セリフオフセット
         y += dlgH + 8f;
         float bubbleH = y + S.nextButtonHeight + 20f; // v29: 下余白12→20px
         if (!S.bubbleLocked) bubblePanel.rectTransform.sizeDelta = new Vector2(S.bubbleWidth, bubbleH); // v43: ロック時はシーン側の大きさを尊重
@@ -1375,11 +1389,11 @@ public class MainGame : MonoBehaviour
         var bubble = MkPanel(pt, new Color(0.98f, 0.96f, 0.90f, 0.97f), S.bubbleX, S.bubbleY, S.bubbleWidth, 280, "SpeechBubble"); // v29: 初期高さ212→280
         bubble.raycastTarget = false;
         bubblePanel = bubble;
-        nameLabel = MkLabel(pt, "", S.nameFontSize, new Color(0.25f, 0.45f, 0.25f), S.bubbleX + S.bubblePadding, 102, S.bubbleWidth - 2f * S.bubblePadding, S.nameHeight, TextAnchor.UpperLeft, "NameLabel"); // v29: 28→40
+        nameLabel = MkLabel(pt, "", S.nameFontSize, NameColor(new Color(0.25f, 0.45f, 0.25f)), S.bubbleX + S.bubblePadding, 102, S.bubbleWidth - 2f * S.bubblePadding, S.nameHeight, TextAnchor.UpperLeft, "NameLabel"); // v29: 28→40
         AddOutline(nameLabel, new Color(1, 1, 1, 0.55f), 1f);
         personalityLabel = MkLabel(pt, "", S.personalityFontSize, new Color(0.32f, 0.28f, 0.22f), S.bubbleX + S.bubblePadding, 132, S.bubbleWidth - 2f * S.bubblePadding, 48, TextAnchor.UpperLeft, "PersonalityLabel"); // v29: 32→48
         personalityLabel.resizeTextForBestFit = false;
-        dialogueLabel = MkLabel(pt, "", S.dialogueFontSize, S.textColor, S.bubbleX + S.bubblePadding, 168, S.bubbleWidth - 2f * S.bubblePadding, 150, TextAnchor.UpperLeft, "DialogueLabel"); // v29: 92→150
+        dialogueLabel = MkLabel(pt, "", S.dialogueFontSize, DialogueColor(S.textColor), S.bubbleX + S.bubblePadding, 168, S.bubbleWidth - 2f * S.bubblePadding, 150, TextAnchor.UpperLeft, "DialogueLabel"); // v29: 92→150
         dialogueLabel.resizeTextForBestFit = false;
         AddShadowFx(dialogueLabel, new Color(0, 0, 0, 0.15f), 1f);
         nextButton = MkButton(pt, "つぎへ ▼", S.nextButtonFontSize, 216, 264, S.nextButtonWidth, S.nextButtonHeight, OnNext, "NextButton");
@@ -1717,8 +1731,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v53 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v53 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v54 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v54 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -1840,7 +1854,7 @@ public class MainGame : MonoBehaviour
         else bgArt.gameObject.SetActive(false);
         string p = J.GetStr(currentChar, "portrait");
         if (p != "") SetPortraitTex(LoadTex(p));
-        nameLabel.color = Color.Lerp(HexColor(J.GetStr(currentChar, "accent"), Color.white), new Color(0.12f, 0.16f, 0.10f), 0.65f);
+        nameLabel.color = NameColor(Color.Lerp(HexColor(J.GetStr(currentChar, "accent"), Color.white), new Color(0.12f, 0.16f, 0.10f), 0.65f)); // v54: 専用色スイッチ対応（OFF時は従来色）
         if (evalAffLabel != null)
         {
             evalAffLabel.text = "♥ 好感度　―";

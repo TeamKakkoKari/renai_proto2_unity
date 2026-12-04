@@ -31,6 +31,16 @@ public class UiSettings : ScriptableObject
     public int nameFontSize = 24;
     [Tooltip("名前欄の高さ")]
     public float nameHeight = 40f;
+    [Tooltip("ONにすると名前の文字色に専用色を使います。OFFのときは従来通り、キャラクターのアクセント色から決まる色になります")]
+    public bool nameColorOverride = false;
+    [Tooltip("名前の専用色（「名前の専用色を使う」が ON のときだけ使われます）")]
+    public Color nameTextColor = new Color(0.22f, 0.18f, 0.14f, 1f);
+    [Tooltip("名前テキストの横位置の微調整（+で右へ）。自動レイアウトで決まった位置への上乗せで、他の要素の配置には影響しません")]
+    [Range(-100, 100)]
+    public float nameOffsetX = 0f;
+    [Tooltip("名前テキストの縦位置の微調整（+で下へ）。自動レイアウトで決まった位置への上乗せで、他の要素の配置には影響しません")]
+    [Range(-100, 100)]
+    public float nameOffsetY = 0f;
     [Tooltip("評価見出し（性格欄）の文字サイズ")]
     [Range(8, 30)]
     public int personalityFontSize = 13;
@@ -43,6 +53,16 @@ public class UiSettings : ScriptableObject
     [Tooltip("セリフの最小文字サイズ（長いセリフはここまで縮小します）")]
     [Range(8, 40)]
     public int dialogueMinFontSize = 13;
+    [Tooltip("ONにするとセリフの文字色に専用色を使います。OFFのときは全体設定の「本文の文字色」が使われます")]
+    public bool dialogueColorOverride = false;
+    [Tooltip("セリフの専用色（「セリフの専用色を使う」が ON のときだけ使われます）")]
+    public Color dialogueTextColor = new Color(0.22f, 0.18f, 0.14f, 1f);
+    [Tooltip("セリフテキストの横位置の微調整（+で右へ）。自動レイアウトで決まった位置への上乗せで、他の要素の配置には影響しません")]
+    [Range(-100, 100)]
+    public float dialogueOffsetX = 0f;
+    [Tooltip("セリフテキストの縦位置の微調整（+で下へ）。自動レイアウトで決まった位置への上乗せで、他の要素の配置には影響しません")]
+    [Range(-100, 100)]
+    public float dialogueOffsetY = 0f;
     [Tooltip("「つぎへ」ボタンの幅")]
     public float nextButtonWidth = 128f;
     [Tooltip("「つぎへ」ボタンの高さ")]

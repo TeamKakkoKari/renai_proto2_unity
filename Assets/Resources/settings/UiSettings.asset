@@ -14,8 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   referenceWidth: 1280
   referenceHeight: 720
-  bubbleX: 501
-  bubbleY: 59
+  bubbleX: 16
+  bubbleY: 92
   bubbleWidth: 334
   bubblePadding: 16
   bubbleTopPadding: 12
@@ -40,8 +40,8 @@ MonoBehaviour:
   statusPillHeight: 44
   statusFontSize: 15
   topBarLocked: 0
-  askPanelX: 845
-  askPanelY: 364
+  askPanelX: 800
+  askPanelY: 92
   askPanelWidth: 464
   askPanelHeight: 340
   chipsAreaWidth: 424
@@ -74,7 +74,7 @@ MonoBehaviour:
   wordButtonFontSize: 15
   paletteLocked: 0
   evalCardX: 972
-  evalCardY: 67
+  evalCardY: 448
   evalCardWidth: 288
   evalCardHeight: 256
   evalTitleFontSize: 17
