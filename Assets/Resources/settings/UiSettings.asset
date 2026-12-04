@@ -17,8 +17,8 @@ MonoBehaviour:
   bubbleX: 16
   bubbleY: 92
   bubbleWidth: 388
-  bubblePadding: 16
-  bubbleTopPadding: 12
+  bubblePadding: 30
+  bubbleTopPadding: 30
   nameFontSize: 24
   nameHeight: 40
   personalityFontSize: 13
@@ -41,9 +41,9 @@ MonoBehaviour:
   statusFontSize: 15
   topBarLocked: 0
   askPanelX: 800
-  askPanelY: 92
+  askPanelY: 100
   askPanelWidth: 464
-  askPanelHeight: 340
+  askPanelHeight: 400
   chipsAreaWidth: 424
   chipsAreaHeight: 74
   sentenceFontSize: 22
@@ -54,7 +54,7 @@ MonoBehaviour:
   paletteX: 16
   paletteY: 448
   paletteWidth: 944
-  paletteHeight: 256
+  paletteHeight: 1000
   searchBarHeight: 56
   searchFieldWidth: 540
   searchFontSize: 22
