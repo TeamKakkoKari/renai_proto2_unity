@@ -20,6 +20,8 @@ using UnityEngine;
 // v55: パネル専用色（部品ごとの背景色の上書き）のアルファが低すぎる場合の
 // チェックを追加した（スイッチ ON の部品だけが対象。OFF のときは従来色で
 // 問題にならないため数えない）。
+// v56: 評価カードの数値はラベルと分離し、専用色＋オフセットを適用する。
+// 検証は数値欄（ラベル幅の直後から）を対象にし、数値とラベルの重なりも見る。
 public static class UiLayoutValidator
 {
     // 境界がぴったり接する配置（タイマーバーの下端448＝パレット上端448など）を
@@ -126,6 +128,26 @@ public static class UiLayoutValidator
         {
             if (c == '\n') continue;
             w += (c < 128) ? fontSize * 0.58f : fontSize * 1.08f;
+        }
+        return w;
+    }
+
+    // v56: TextW と同じ見積もりだが、絵文字（サロゲートペア）を1文字分と数える。
+    // MainGame.TextWidthPxGlyphs と同じ考え方。評価カードのラベル幅を測るときに使う。
+    private static float TextWGlyphs(string text, int fontSize)
+    {
+        if (string.IsNullOrEmpty(text)) return 0f;
+        float w = 0f;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n') continue;
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                w += fontSize * 1.08f;
+                i++;
+                continue;
+            }
+            w += (text[i] < 128) ? fontSize * 0.58f : fontSize * 1.08f;
         }
         return w;
     }
@@ -356,8 +378,14 @@ public static class UiLayoutValidator
         if (ctx.Active("eval"))
         {
             float ex = S.evalCardX, ey = S.evalCardY;
+            // v56: 数値はラベルと分離したため、数値行は「ラベル幅の直後から」の数値欄で見る。
+            // 3行とも同じ字数なので横位置は同じ。最も上の行（y+42）から最も下の行
+            // （y+98+24）までを1つの矩形にして、縦オフセットでの枠外れも判定する。
+            float evalLabelW = TextWGlyphs("🤝 信頼度　", S.evalFontSize);
+            float evalValueX = ex + 16f + evalLabelW + S.evalValueOffsetX;
+            float evalValueW = S.evalCardWidth - 32f - evalLabelW - S.evalValueOffsetX;
             var eTitle = new PartRect("評価カードの見出し", "eval", ctx.X(ex), ctx.Y(ey + 10), ctx.W(S.evalCardWidth), ctx.H(24));
-            var eRow = new PartRect("評価カードの数値行", "eval", ctx.X(ex + 16), ctx.Y(ey + 98), ctx.W(S.evalCardWidth - 32), ctx.H(24));
+            var eRow = new PartRect("評価カードの数値", "eval", ctx.X(evalValueX), ctx.Y(ey + 42 + S.evalValueOffsetY), ctx.W(evalValueW), ctx.H(80));
             var eMini = new PartRect("評価カードのミニ立ち絵", "eval", ctx.X(ex + 16), ctx.Y(ey + 130), ctx.W(76), ctx.H(112));
             var eReason = new PartRect("評価カードの理由文", "eval", ctx.X(ex + 104), ctx.Y(ey + 130), ctx.W(S.evalCardWidth - 120), ctx.H(120));
             foreach (var c in new[] { eTitle, eRow, eMini, eReason })
@@ -367,6 +395,13 @@ public static class UiLayoutValidator
                     ctx.Issue("inside-eval:" + c.name,
                         P("eval") + "「" + c.name + "」が評価カードの枠からはみ出しています");
             }
+            // v56: 横オフセットを大きくマイナスにすると数値がラベルの文字に重なる。
+            // ラベルの表示幅（末尾の全角スペースは空白なので除く）と数値欄で重なりを判定する。
+            var eLabel = new PartRect("評価カードの数値ラベル", "eval", ctx.X(ex + 16), ctx.Y(ey + 98), ctx.W(TextWGlyphs("🤝 信頼度", S.evalFontSize)), ctx.H(24));
+            ctx.Count();
+            if (Overlaps(eRow, eLabel))
+                ctx.Issue("overlap-eval-value",
+                    P("eval") + "数値の横位置オフセットが大きすぎて、数値がラベルの文字に重なっています");
         }
 
         // ---------- 立ち絵のテクスチャ幅（発言パネルに届かないこと） ----------
@@ -522,9 +557,12 @@ public static class UiLayoutValidator
             ctx.Count();
             if (TextW("✨ 今回の評価 ✨", S.evalTitleFontSize) > S.evalCardWidth + FitTol)
                 ctx.Issue("fit-eval-title", P("eval") + "見出しの文字がカードの幅に収まりません");
+            // v56: 数値はラベルと分離したため、最長表示（+100 → 100）が数値欄の幅に
+            // 収まるかと、行の高さに収まるかを数値欄だけで判定する。
             ctx.Count();
-            if (Lines("🤝 信頼度　+100 → 100", S.evalFontSize, S.evalCardWidth - 32f) * S.evalFontSize * 1.32f > 24f + FitTol)
-                ctx.Issue("fit-eval-row", P("eval") + "数値行の文字がカードの幅に収まらず、行の高さを超えます");
+            float evalValueW = S.evalCardWidth - 32f - TextWGlyphs("🤝 信頼度　", S.evalFontSize) - S.evalValueOffsetX;
+            if (TextW("+100 → 100", S.evalFontSize) > evalValueW + FitTol || S.evalFontSize * 1.32f > 24f + FitTol)
+                ctx.Issue("fit-eval-value", P("eval") + "数値の最長表示（+100 → 100）が数値欄に収まりません");
             bool reasonFits = false;
             for (int f = S.evalReasonFontSize; f >= 10; f--)
             {

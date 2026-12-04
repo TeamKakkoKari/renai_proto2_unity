@@ -217,6 +217,16 @@ public class UiSettings : ScriptableObject
     [Tooltip("評価カードの理由文の文字サイズ")]
     [Range(8, 24)]
     public int evalReasonFontSize = 13;
+    [Tooltip("ONにすると評価カードの数値（― や +5 → 87 の部分）の文字色に専用色を使います。OFFのときは従来通り、行全体と同じ色になります")]
+    public bool evalValueColorOverride = false;
+    [Tooltip("評価カードの数値の専用色（「数値の専用色を使う」が ON のときだけ使われます）。カードの背景は薄いクリーム色なので、濃い色ほど読みやすくなります")]
+    public Color evalValueTextColor = new Color(0.16f, 0.12f, 0.10f, 1f);
+    [Tooltip("評価カードの数値の横位置の微調整（+で右へ）。ラベルの直後に置かれる数値への上乗せで、他の要素の配置には影響しません")]
+    [Range(-100, 100)]
+    public float evalValueOffsetX = 0f;
+    [Tooltip("評価カードの数値の縦位置の微調整（+で下へ）。行の位置への上乗せで、他の要素の配置には影響しません")]
+    [Range(-100, 100)]
+    public float evalValueOffsetY = 0f;
     [Tooltip("ONにすると評価カードへの設定適用をやめ、シーン側の値をそのまま使います")]
     public bool evalCardLocked = false;
 

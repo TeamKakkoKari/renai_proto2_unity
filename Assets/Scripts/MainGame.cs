@@ -119,9 +119,9 @@ public class MainGame : MonoBehaviour
     private Text funLabel;
     private RectTransform affFillRt;
     private RectTransform funFillRt;
-    private Text evalAffLabel;
-    private Text evalFunLabel;
-    private Text evalTrustLabel;
+    private Text evalAffValue; // v56: 評価カードの数値欄（ラベルと分けた数値だけの Text）
+    private Text evalFunValue;
+    private Text evalTrustValue;
     private RawImage evalMini;
     private string searchText = "";
     private InputField searchField;
@@ -867,6 +867,92 @@ public class MainGame : MonoBehaviour
         return (useOverride && !locked) ? settingColor : fallback;
     }
 
+    // v56: 評価カードの数値の専用色。スイッチ ON かつ評価カードがロックされて
+    // いないときだけ専用色を使い、それ以外は呼び出し側が渡した従来の色を返す。
+    // 名前・セリフの NameColor / DialogueColor（v54）と同じ考え方。
+    private Color EvalValueColor(Color fallback)
+    {
+        return (S.evalValueColorOverride && !S.evalCardLocked) ? S.evalValueTextColor : fallback;
+    }
+
+    // v56: TextWidthPx と同じ見積もりだが、絵文字（サロゲートペア）を1文字分と
+    // 数える。char 単位で数えると絵文字が2文字分になり、行ごとに数値の開始位置が
+    // ずれる（「😊」「🤝」はサロゲートペア、「♥」は1 char）。
+    private float TextWidthPxGlyphs(string text, int fontSize)
+    {
+        if (string.IsNullOrEmpty(text)) return 0f;
+        float w = 0f;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n') continue;
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                w += fontSize * 1.08f;
+                i++;
+                continue;
+            }
+            w += (text[i] < 128) ? fontSize * 0.58f : fontSize * 1.08f;
+        }
+        return w;
+    }
+
+    // v56: 評価カードの数値欄の左端。ラベル（絵文字＋3文字＋全角スペース）の
+    // 表示幅の直後。3行とも同じ字数なので、数値の左端は3行で揃う。
+    // オフセットはその位置への上乗せ。
+    private float EvalValueX(string labelText)
+    {
+        return 16f + TextWidthPxGlyphs(labelText + "　", S.evalFontSize) + S.evalValueOffsetX;
+    }
+
+    // v56: 評価カードの数値欄の幅。カードの右余白（16px）まで。オフセットで
+    // 右へ寄せた分だけ狭くなる。極端に狭くなっても 40px は残す。
+    private float EvalValueWidth(string labelText)
+    {
+        return Mathf.Max(40f, S.evalCardWidth - 32f - TextWidthPxGlyphs(labelText + "　", S.evalFontSize) - S.evalValueOffsetX);
+    }
+
+    // v56: 評価カードの数値欄の配置。SetRectForce と同じくロック中はシーン側を
+    // 尊重するが、v56 で新設した数値欄はシーン再生成前のシーンには存在せず、
+    // そのままではサイズ 0 のまま見えなくなる。まだ一度も配置されていない
+    // ときだけ計算値を直接入れ、シーンに値がある場合はそちらを尊重する。
+    private void PlaceEvalValue(Text value, string labelText, float rowY)
+    {
+        float x = EvalValueX(labelText);
+        float y = rowY + S.evalValueOffsetY;
+        float w = EvalValueWidth(labelText);
+        var rt = value.rectTransform;
+        if (rt.sizeDelta == Vector2.zero)
+        {
+            rt.anchorMin = new Vector2(0, 1);
+            rt.anchorMax = new Vector2(0, 1);
+            rt.pivot = new Vector2(0, 1);
+            rt.anchoredPosition = new Vector2(x, -y);
+            rt.sizeDelta = new Vector2(w, 24f);
+        }
+        else SetRectForce(rt, x, y, w, 24f);
+    }
+
+    // v56: 評価カードの数値行1行分（ラベル＋数値）を作る。数値はラベルの直後に
+    // 置く別の Text で、位置オフセットと専用色は数値だけに効く。ラベルの文字・
+    // サイズ・色は従来通り。シーン再利用時は MkLabel が文字等を設定しないため、
+    // ここで明示的に設定し直す（旧シーンの「♥ 好感度　―」のような合成テキストが
+    // ラベルに残らないようにする）。ラベルは作ったあと触らないので、返すのは数値だけ。
+    private void MkEvalRow(Transform ct, string labelText, float rowY, string labelName, string valueName, out Text value)
+    {
+        var rowColor = new Color(0.30f, 0.22f, 0.18f);
+        var label = MkLabel(ct, labelText, S.evalFontSize, rowColor, 16, rowY, S.evalCardWidth - 32f, 24, TextAnchor.UpperLeft, labelName);
+        label.text = labelText;
+        value = MkLabel(ct, "―", S.evalFontSize, EvalValueColor(rowColor), EvalValueX(labelText), rowY + S.evalValueOffsetY, EvalValueWidth(labelText), 24, TextAnchor.UpperLeft, valueName);
+        value.text = "―";
+        if (!S.evalCardLocked)
+        {
+            label.fontSize = S.evalFontSize;
+            value.fontSize = S.evalFontSize;
+            value.color = EvalValueColor(rowColor);
+        }
+        PlaceEvalValue(value, labelText, rowY);
+    }
+
     private void LayoutBubble()
     {
         if (bubblePanel == null || nameLabel == null || personalityLabel == null || dialogueLabel == null) return;
@@ -1364,9 +1450,9 @@ public class MainGame : MonoBehaviour
         var ct = card.transform;
         var title = MkLabel(ct, "✨ 今回の評価 ✨", S.evalTitleFontSize, new Color(0.35f, 0.28f, 0.15f), 0, 10, S.evalCardWidth, 24, TextAnchor.MiddleCenter, "EvalTitle");
         title.raycastTarget = false;
-        evalAffLabel = MkLabel(ct, "♥ 好感度　―", S.evalFontSize, new Color(0.30f, 0.22f, 0.18f), 16, 42, S.evalCardWidth - 32f, 24, TextAnchor.UpperLeft, "EvalAffLabel");
-        evalFunLabel = MkLabel(ct, "😊 面白さ　―", S.evalFontSize, new Color(0.30f, 0.22f, 0.18f), 16, 70, S.evalCardWidth - 32f, 24, TextAnchor.UpperLeft, "EvalFunLabel");
-        evalTrustLabel = MkLabel(ct, "🤝 信頼度　―", S.evalFontSize, new Color(0.30f, 0.22f, 0.18f), 16, 98, S.evalCardWidth - 32f, 24, TextAnchor.UpperLeft, "EvalTrustLabel");
+        MkEvalRow(ct, "♥ 好感度", 42, "EvalAffLabel", "EvalAffValue", out evalAffValue); // v56: ラベルと数値を分離
+        MkEvalRow(ct, "😊 面白さ", 70, "EvalFunLabel", "EvalFunValue", out evalFunValue);
+        MkEvalRow(ct, "🤝 信頼度", 98, "EvalTrustLabel", "EvalTrustValue", out evalTrustValue);
         var miniGo = FindOrNew(ct, "EvalMini");
         SetRect(miniGo.GetComponent<RectTransform>(), 16, 130, 76, 112);
         evalMini = GetOrAdd<RawImage>(miniGo);
@@ -1740,8 +1826,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v55 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v55 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v56 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v56 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -1864,11 +1950,11 @@ public class MainGame : MonoBehaviour
         string p = J.GetStr(currentChar, "portrait");
         if (p != "") SetPortraitTex(LoadTex(p));
         nameLabel.color = NameColor(Color.Lerp(HexColor(J.GetStr(currentChar, "accent"), Color.white), new Color(0.12f, 0.16f, 0.10f), 0.65f)); // v54: 専用色スイッチ対応（OFF時は従来色）
-        if (evalAffLabel != null)
+        if (evalAffValue != null)
         {
-            evalAffLabel.text = "♥ 好感度　―";
-            evalFunLabel.text = "😊 面白さ　―";
-            evalTrustLabel.text = "🤝 信頼度　―";
+            evalAffValue.text = "―"; // v56: 数値は分離した数値欄にだけ書く（ラベルは BuildEvalCard で固定済み）
+            evalFunValue.text = "―";
+            evalTrustValue.text = "―";
             resultLabel.text = "";
         }
         RefreshCharPanel();
@@ -2988,11 +3074,11 @@ public class MainGame : MonoBehaviour
         personalityLabel.gameObject.SetActive(true);
         personalityLabel.text = head;
         LayoutBubble();
-        if (evalAffLabel != null)
+        if (evalAffValue != null)
         {
-            evalAffLabel.text = "♥ 好感度 " + (delta >= 0 ? "+" + delta : delta.ToString()) + " → " + AffectionOf(cid);
-            evalFunLabel.text = "😊 面白さ " + (funDelta >= 0 ? "+" + funDelta : funDelta.ToString()) + " → " + FunOf(cid);
-            evalTrustLabel.text = "🤝 信頼度 " + (trustDelta >= 0 ? "+" + trustDelta : trustDelta.ToString()) + " → " + TrustOf(cid);
+            evalAffValue.text = (delta >= 0 ? "+" + delta : delta.ToString()) + " → " + AffectionOf(cid); // v56: 数値だけを数値欄に書く
+            evalFunValue.text = (funDelta >= 0 ? "+" + funDelta : funDelta.ToString()) + " → " + FunOf(cid);
+            evalTrustValue.text = (trustDelta >= 0 ? "+" + trustDelta : trustDelta.ToString()) + " → " + TrustOf(cid);
             SetFittedText(resultLabel, string.Join(" ", rparts), 13, 10);
         }
         LogLine("評価", head + " " + string.Join(" ", rparts) + " ｜ 解析: " + ana.Summary());

@@ -229,13 +229,18 @@ public class UiSettingsWindow : EditorWindow
             lockField = "evalCardLocked",
             fields = new[] { "evalCardX", "evalCardY", "evalCardWidth", "evalCardHeight",
                 "evalCardPanelColorOverride", "evalCardPanelColor",
-                "evalTitleFontSize", "evalFontSize", "evalReasonFontSize" },
+                "evalTitleFontSize", "evalFontSize", "evalReasonFontSize",
+                "evalValueColorOverride", "evalValueTextColor", "evalValueOffsetX", "evalValueOffsetY" },
+            note = "数値（― や +5 → 87 の部分）はラベルの直後に置かれる別の文字です。専用色（スイッチ ON のときだけ有効）と位置オフセット（自動配置への上乗せ）で、数値だけを細かく調整できます。数値の開始位置はラベルの文字幅から決まるため、3行で揃います。プレビューにはサンプルの数値（+12 → 87）を表示します。",
         };
         evalCard.rects.Add(new RectBinding { objName = "EvalCard", xField = "evalCardX", yField = "evalCardY", wField = "evalCardWidth", hField = "evalCardHeight" });
         evalCard.fonts.Add(new FontBinding { objName = "EvalTitle", fontField = "evalTitleFontSize" });
         evalCard.fonts.Add(new FontBinding { objName = "EvalAffLabel", fontField = "evalFontSize" });
         evalCard.fonts.Add(new FontBinding { objName = "EvalFunLabel", fontField = "evalFontSize" });
         evalCard.fonts.Add(new FontBinding { objName = "EvalTrustLabel", fontField = "evalFontSize" });
+        evalCard.fonts.Add(new FontBinding { objName = "EvalAffValue", fontField = "evalFontSize" });
+        evalCard.fonts.Add(new FontBinding { objName = "EvalFunValue", fontField = "evalFontSize" });
+        evalCard.fonts.Add(new FontBinding { objName = "EvalTrustValue", fontField = "evalFontSize" });
         evalCard.fonts.Add(new FontBinding { objName = "EvalResultLabel", fontField = "evalReasonFontSize" });
         list.Add(evalCard);
 
@@ -292,6 +297,8 @@ public class UiSettingsWindow : EditorWindow
         { "evalCardWidth", "幅" }, { "evalCardHeight", "高さ" },
         { "evalTitleFontSize", "見出しの文字サイズ" }, { "evalFontSize", "数値行の文字サイズ" },
         { "evalReasonFontSize", "理由文の文字サイズ" },
+        { "evalValueColorOverride", "数値の専用色を使う" }, { "evalValueTextColor", "数値の専用色" },
+        { "evalValueOffsetX", "数値の横位置オフセット" }, { "evalValueOffsetY", "数値の縦位置オフセット" },
         { "baseFont", "全体のフォント" }, { "textColor", "本文の文字色" }, { "buttonTextColor", "ボタンの文字色" },
         { "bubblePanelColorOverride", "パネルの専用色を使う" }, { "bubblePanelColor", "パネルの専用色" },
         { "topBarPanelColorOverride", "帯の専用色を使う" }, { "topBarPanelColor", "帯の専用色" },
@@ -1072,6 +1079,27 @@ public class UiSettingsWindow : EditorWindow
         return Mathf.Max(46f * sy, lines * useFs * 1.5f + 12f * sy);
     }
 
+    // v56: PreviewTextW と同じ見積もりだが、絵文字（サロゲートペア）を1文字分と
+    // 数える。MainGame.TextWidthPxGlyphs と同じ考え方で、評価カードの数値の
+    // 開始位置をプレビューでもゲームと同じ位置にする。
+    private static float PreviewTextWGlyphs(string text, int fontSize)
+    {
+        if (string.IsNullOrEmpty(text)) return 0f;
+        float w = 0f;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n') continue;
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                w += fontSize * 1.08f;
+                i++;
+                continue;
+            }
+            w += (text[i] < 128) ? fontSize * 0.58f : fontSize * 1.08f;
+        }
+        return w;
+    }
+
     // UiLayoutValidator / MainGame.TextWidthPx と同じ文字幅の見積もり。
     private static float PreviewTextW(string text, int fontSize)
     {
@@ -1828,6 +1856,25 @@ public class UiSettingsWindow : EditorWindow
         PvLabel(LR(new Rect(p.rect.x, p.rect.y + 10f * pvSy, p.rect.width, 24f * pvSy)),
             "今回の評価", Mathf.Max(8, Mathf.RoundToInt(s.evalTitleFontSize * pvFs * pvScale)),
             ink, TextAnchor.MiddleCenter, true);
+        // v56: 数値行（ラベル＋数値）。数値はラベルの直後からで、専用色と
+        // オフセットを反映する。サンプル数値は「+12 → 87」。
+        var evalRowColor = new Color(0.30f, 0.22f, 0.18f);
+        var evalValueColor = s.evalValueColorOverride ? s.evalValueTextColor : evalRowColor;
+        int evalFs = Mathf.Max(8, Mathf.RoundToInt(s.evalFontSize * pvFs * pvScale));
+        string[] evalLabels = { "♥ 好感度", "😊 面白さ", "🤝 信頼度" };
+        float[] evalRows = { 42f, 70f, 98f };
+        for (int i = 0; i < 3; i++)
+        {
+            float rowY = p.rect.y + (evalRows[i] + s.evalValueOffsetY) * pvSy;
+            float labelW = PreviewTextWGlyphs(evalLabels[i] + "　", s.evalFontSize);
+            PvLabel(LR(new Rect(p.rect.x + 16f * pvSx, rowY,
+                    (PreviewTextW(evalLabels[i], s.evalFontSize) + 4f) * pvSx, 24f * pvSy)),
+                evalLabels[i], evalFs, evalRowColor, TextAnchor.UpperLeft, true);
+            float valueX = p.rect.x + (16f + labelW + s.evalValueOffsetX) * pvSx;
+            float valueW = Mathf.Max(40f, s.evalCardWidth - 32f - labelW - s.evalValueOffsetX) * pvSx;
+            PvLabel(LR(new Rect(valueX, rowY, valueW, 24f * pvSy)),
+                "+12 → 87", evalFs, evalValueColor, TextAnchor.UpperLeft, true);
+        }
         // 部品名は見出しと重ならないよう左下に置く
         float lh = (labelFs + 4f) / pvScale; // 画面px→プレビュー解像度単位
         var nameRect = new Rect(p.rect.x + 4f / pvScale, p.rect.yMax - lh - 2f / pvScale,
