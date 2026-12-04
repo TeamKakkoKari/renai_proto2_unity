@@ -16,7 +16,7 @@ MonoBehaviour:
   referenceHeight: 720
   bubbleX: 32
   bubbleY: 92
-  bubbleWidth: 388
+  bubbleWidth: 334
   bubblePadding: 16
   bubbleTopPadding: 12
   nameFontSize: 24
@@ -73,7 +73,7 @@ MonoBehaviour:
   paletteRows: 3
   wordButtonFontSize: 15
   paletteLocked: 0
-  evalCardX: 976
+  evalCardX: 972
   evalCardY: 448
   evalCardWidth: 288
   evalCardHeight: 256

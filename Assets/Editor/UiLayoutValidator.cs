@@ -14,6 +14,9 @@ using UnityEngine;
 //
 // ロック中の部品はシーン側の値が正で、設定値からは判定できないため検証対象外にし、
 // 対象外にした部品名を結果（skippedParts）に残す。
+//
+// v54: 吹き出し内の名前・セリフについて、位置オフセット適用後の矩形が
+// 吹き出しの枠内に収まるかのチェックを追加した。
 public static class UiLayoutValidator
 {
     // 境界がぴったり接する配置（タイマーバーの下端448＝パレット上端448など）を
@@ -227,7 +230,8 @@ public static class UiLayoutValidator
         float scrH = ctx.Y(S.referenceHeight);
 
         // ---------- 部品矩形（MainGame の配置と同じ組み立て） ----------
-        float bubbleH = ComputeBubbleHeight(ctx);
+        float persH, dlgH;
+        float bubbleH = ComputeBubbleHeight(ctx, out persH, out dlgH);
         float sentenceH = ComputeSentenceHeight(ctx);
         var topBand = new PartRect("上部の帯", "topbar", 0, 0, scrW, ctx.H(S.topBarHeight));
         var affPill = new PartRect("好感度ピル", "topbar", ctx.X(588), ctx.Y(8), ctx.W(S.statusPillWidth), ctx.H(S.statusPillHeight));
@@ -380,6 +384,27 @@ public static class UiLayoutValidator
                     P("bubble") + "想定最長文では吹き出しの高さが上限（340px）を超えます。長いセリフが下のパレット側へはみ出すおそれがあります");
         }
 
+        // ---------- 吹き出しの内側（名前・セリフ。v54: オフセット適用後） ----------
+        if (ctx.Active("bubble"))
+        {
+            var bName = new PartRect("名前テキスト", "bubble",
+                bubble.x + ctx.X(S.bubblePadding + S.nameOffsetX),
+                bubble.y + ctx.Y(S.bubbleTopPadding + S.nameOffsetY),
+                ctx.W(S.bubbleWidth - 2f * S.bubblePadding), ctx.H(S.nameHeight));
+            var bDlg = new PartRect("セリフテキスト", "bubble",
+                bubble.x + ctx.X(S.bubblePadding + S.dialogueOffsetX),
+                bubble.y + ctx.Y(S.bubbleTopPadding) + ctx.H(S.nameHeight) + ctx.Y(4)
+                    + persH + ctx.Y(8) + ctx.Y(S.dialogueOffsetY),
+                ctx.W(S.bubbleWidth - 2f * S.bubblePadding), dlgH);
+            foreach (var c in new[] { bName, bDlg })
+            {
+                ctx.Count();
+                if (!Inside(c, bubble, FitTol))
+                    ctx.Issue("inside-bubble:" + c.name,
+                        P("bubble") + "「" + c.name + "」が吹き出しの枠からはみ出しています（位置オフセットの影響を含みます）");
+            }
+        }
+
         if (ctx.baseRun) RunTextFitChecks(ctx, sentenceH);
     }
 
@@ -513,18 +538,18 @@ public static class UiLayoutValidator
     }
 
     // MainGame.LayoutBubble と同じ組み立てで、想定最長文のときの吹き出し高さを出す。
-    private static float ComputeBubbleHeight(Ctx ctx)
+    private static float ComputeBubbleHeight(Ctx ctx, out float persH, out float dlgH)
     {
         var S = ctx.s;
         float boxW = ctx.W(S.bubbleWidth) - 2f * ctx.W(S.bubblePadding);
         int persFs, persLines;
         FitLines(Worst(WorstPersonalityChars), ctx.F(S.personalityFontSize), ctx.F(S.personalityMinFontSize),
             boxW, 3, out persFs, out persLines);
-        float persH = Mathf.Max(ctx.Y(30), persLines * persFs * 1.5f + ctx.Y(12));
+        persH = Mathf.Max(ctx.Y(30), persLines * persFs * 1.5f + ctx.Y(12));
         int dlgFs, dlgLines;
         FitLines(Worst(WorstDialogueChars), ctx.F(S.dialogueFontSize), ctx.F(S.dialogueMinFontSize),
             boxW, 5, out dlgFs, out dlgLines);
-        float dlgH = Mathf.Max(ctx.Y(44), dlgLines * dlgFs * 1.5f + ctx.Y(16));
+        dlgH = Mathf.Max(ctx.Y(44), dlgLines * dlgFs * 1.5f + ctx.Y(16));
         return ctx.Y(S.bubbleTopPadding) + ctx.H(S.nameHeight) + ctx.Y(4)
             + persH + ctx.Y(8) + dlgH + ctx.Y(8)
             + ctx.H(S.nextButtonHeight) + ctx.Y(20);

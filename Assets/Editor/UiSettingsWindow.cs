@@ -123,9 +123,12 @@ public class UiSettingsWindow : EditorWindow
             tabName = "吹き出し",
             lockField = "bubbleLocked",
             fields = new[] { "bubbleX", "bubbleY", "bubbleWidth", "bubblePadding", "bubbleTopPadding",
-                "nameFontSize", "nameHeight", "personalityFontSize", "personalityMinFontSize",
-                "dialogueFontSize", "dialogueMinFontSize", "nextButtonWidth", "nextButtonHeight", "nextButtonFontSize" },
-            note = "余白と最小文字サイズは、実行時に文字量へ合わせて吹き出しを組み直すための値です（シーンプレビューには反映されませんが、プレビューには余白が反映されます）。吹き出しの高さはセリフ量で自動計算されるため、設定項目はありません。",
+                "nameFontSize", "nameHeight", "nameColorOverride", "nameTextColor", "nameOffsetX", "nameOffsetY",
+                "personalityFontSize", "personalityMinFontSize",
+                "dialogueFontSize", "dialogueMinFontSize", "dialogueColorOverride", "dialogueTextColor",
+                "dialogueOffsetX", "dialogueOffsetY",
+                "nextButtonWidth", "nextButtonHeight", "nextButtonFontSize" },
+            note = "余白と最小文字サイズは、実行時に文字量へ合わせて吹き出しを組み直すための値です（シーンプレビューには反映されませんが、プレビューには余白が反映されます）。吹き出しの高さはセリフ量で自動計算されるため、設定項目はありません。名前とセリフには、専用色（スイッチ ON のときだけ有効）と位置オフセット（自動配置への上乗せ）の細かな設定があります。",
         };
         bubble.rects.Add(new RectBinding { objName = "SpeechBubble", xField = "bubbleX", yField = "bubbleY", wField = "bubbleWidth" });
         bubble.rects.Add(new RectBinding { objName = "NameLabel", hField = "nameHeight" });
@@ -233,8 +236,12 @@ public class UiSettingsWindow : EditorWindow
         { "bubbleX", "左端位置" }, { "bubbleY", "上端位置" }, { "bubbleWidth", "幅" },
         { "bubblePadding", "左右の余白" }, { "bubbleTopPadding", "上余白" },
         { "nameFontSize", "名前の文字サイズ" }, { "nameHeight", "名前欄の高さ" },
+        { "nameColorOverride", "名前の専用色を使う" }, { "nameTextColor", "名前の専用色" },
+        { "nameOffsetX", "名前の横位置オフセット" }, { "nameOffsetY", "名前の縦位置オフセット" },
         { "personalityFontSize", "評価見出しの文字サイズ" }, { "personalityMinFontSize", "評価見出しの最小文字サイズ" },
         { "dialogueFontSize", "セリフの文字サイズ" }, { "dialogueMinFontSize", "セリフの最小文字サイズ" },
+        { "dialogueColorOverride", "セリフの専用色を使う" }, { "dialogueTextColor", "セリフの専用色" },
+        { "dialogueOffsetX", "セリフの横位置オフセット" }, { "dialogueOffsetY", "セリフの縦位置オフセット" },
         { "nextButtonWidth", "「つぎへ」ボタンの幅" }, { "nextButtonHeight", "「つぎへ」ボタンの高さ" },
         { "nextButtonFontSize", "「つぎへ」ボタンの文字サイズ" },
         { "portraitX", "左端位置" }, { "portraitY", "上端位置" },
@@ -1406,16 +1413,17 @@ public class UiSettingsWindow : EditorWindow
         float boxW = s.bubbleWidth * pvSx - 2f * s.bubblePadding * pvSx;
         float textX = (s.bubbleX + s.bubblePadding) * pvSx;
         float nameY = s.bubbleY * pvSy + s.bubbleTopPadding * pvSy;
-        PvLabel(LR(new Rect(textX, nameY, boxW, s.nameHeight * pvSy)),
+        PvLabel(LR(new Rect(textX + s.nameOffsetX * pvSx, nameY + s.nameOffsetY * pvSy, boxW, s.nameHeight * pvSy)),
             PreviewNameSample, Mathf.Max(8, Mathf.RoundToInt(s.nameFontSize * pvFs * pvScale)),
-            new Color(0.25f, 0.45f, 0.25f), TextAnchor.UpperLeft, true);
+            s.nameColorOverride ? s.nameTextColor : new Color(0.25f, 0.45f, 0.25f), TextAnchor.UpperLeft, true); // v54
         float persY = nameY + s.nameHeight * pvSy + 4f * pvSy;
         PvWrapText(LR(new Rect(textX, persY, boxW, persH)),
             PreviewPersonalitySample, Mathf.Max(8, Mathf.RoundToInt(persFs * pvScale)),
             new Color(0.32f, 0.28f, 0.22f));
         float dlgY = persY + persH + 8f * pvSy;
-        PvWrapText(LR(new Rect(textX, dlgY, boxW, dlgH)),
-            PreviewDialogueSample, Mathf.Max(8, Mathf.RoundToInt(dlgFs * pvScale)), ink);
+        PvWrapText(LR(new Rect(textX + s.dialogueOffsetX * pvSx, dlgY + s.dialogueOffsetY * pvSy, boxW, dlgH)),
+            PreviewDialogueSample, Mathf.Max(8, Mathf.RoundToInt(dlgFs * pvScale)),
+            s.dialogueColorOverride ? s.dialogueTextColor : ink); // v54
         float nextX = (s.bubbleX + s.bubbleWidth - s.bubblePadding - s.nextButtonWidth) * pvSx;
         float nextY = s.bubbleY * pvSy + bubbleH - 12f * pvSy - s.nextButtonHeight * pvSy;
         var nextRect = new Rect(nextX, nextY, s.nextButtonWidth * pvSx, s.nextButtonHeight * pvSy);
