@@ -14,11 +14,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   referenceWidth: 1280
   referenceHeight: 720
-  bubbleX: 16
+  bubbleX: 32
   bubbleY: 92
   bubbleWidth: 388
   bubblePadding: 16
-  bubbleTopPadding: 30
+  bubbleTopPadding: 12
   nameFontSize: 24
   nameHeight: 40
   personalityFontSize: 13
@@ -41,7 +41,7 @@ MonoBehaviour:
   statusFontSize: 15
   topBarLocked: 0
   askPanelX: 800
-  askPanelY: 100
+  askPanelY: 92
   askPanelWidth: 464
   askPanelHeight: 340
   chipsAreaWidth: 424
