@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   referenceWidth: 1280
   referenceHeight: 720
-  bubbleX: 16
+  bubbleX: 1000
   bubbleY: 92
   bubbleWidth: 388
   bubblePadding: 30
