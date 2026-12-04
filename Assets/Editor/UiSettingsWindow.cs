@@ -19,6 +19,10 @@ using UnityEngine.UI;
 // v49: フッターと検証の間に「予想プレビュー」を追加。シーンの有無・再生状態に
 // 依存せず、作業コピーの現在値だけから会話画面の予想図を描く（変更が反映
 // されるかどうかを、再生しなくても目で確認できるようにするため）。
+// v50: レイアウト不具合の修正。タブより下（項目編集欄・フッター・予想プレビュー・
+// 検証）を1つのスクロールビューにまとめ、予想プレビューの縮小率は割り当て幅から
+// 決め高さ上限も付けた（以前はプレビューが縦に大きく、編集欄が潰れて編集できず、
+// プレビューの右端も見切れていた）。
 public class UiSettingsWindow : EditorWindow
 {
     private const string AssetPath = "Assets/Resources/settings/UiSettings.asset";
@@ -324,13 +328,15 @@ public class UiSettingsWindow : EditorWindow
         for (int i = 0; i < Parts.Count; i++) names[i] = Parts[i].tabName;
         tabIndex = GUILayout.Toolbar(tabIndex, names);
 
+        // v50: タブより下は全て1つのスクロールビューに入れる。以前は項目編集欄
+        // だけをスクロールビューにして予想プレビューと検証をその下に積んでいた
+        // ため、編集欄のスクロール領域が数十pxに潰れて編集できなかった。
         scroll = EditorGUILayout.BeginScrollView(scroll);
         DrawPart(Parts[tabIndex]);
-        EditorGUILayout.EndScrollView();
-
         DrawFooter();
         DrawExpectedPreview();
         DrawValidation();
+        EditorGUILayout.EndScrollView();
     }
 
     private void DrawPart(PartDef part)
@@ -427,11 +433,12 @@ public class UiSettingsWindow : EditorWindow
     // 作業コピーの現在値だけから、会話画面の予想図をウィンドウ内に描く。
     // シーンの有無・再生状態には依存しない（シーン側の値は一切読まない）。
     // 座標は UiLayoutValidator と同じ設計座標系（referenceWidth×referenceHeight、
-    // 左上原点）で組み立て、ウィンドウ幅に合わせて一律に縮小する。
+    // 左上原点）で組み立て、割り当てられた幅と高さ上限に合わせて一律に縮小する。
     // 吹き出しの高さは MainGame.LayoutBubble と同じ考え方で、サンプル文の
     // 行数から見積もる（文字幅の係数は検証と同じ: 全角=fs×1.08、半角=fs×0.58、
     // 行高=fs×1.50）。値の編集は OnWorkingChanged→Repaint 経由で即座に追従する。
 
+    private const float PreviewMaxHeight = 340f; // v50: 予想プレビューの高さ上限(px)
     private const string PreviewNameSample = "リーリア";
     private const string PreviewPersonalitySample = "とても嬉しそうにしています。";
     private const string PreviewDialogueSample = "こんにちは。今日は森の奥で薬草を集めるのを、手伝ってくれませんか？";
@@ -444,8 +451,14 @@ public class UiSettingsWindow : EditorWindow
 
         float refW = Mathf.Max(100f, s.referenceWidth);
         float refH = Mathf.Max(100f, s.referenceHeight);
-        float scale = Mathf.Max(0.05f, (position.width - 20f) / refW);
+        // v50: 縮小率は「実際に割り当てられる幅」から決め、高さにも上限を付ける。
+        // 以前は position.width（ウィンドウ全体の幅）から計算していたため、実際に
+        // 割り当てられた矩形より描画が横に広くなり、右端が見切れていた。
+        var probe = EditorGUILayout.GetControlRect(false, 0f);
+        float scale = Mathf.Min(probe.width / refW, PreviewMaxHeight / refH);
+        scale = Mathf.Max(0.05f, scale);
         var area = EditorGUILayout.GetControlRect(false, refH * scale);
+        area.width = refW * scale; // 高さ上限が効いた場合は左寄せになり、右端も area 内に収まる
         int labelFs = Mathf.Clamp(Mathf.RoundToInt(30f * scale), 8, 13);
         var border = new Color(0.30f, 0.30f, 0.30f);
         var ink = new Color(0.22f, 0.18f, 0.14f);
