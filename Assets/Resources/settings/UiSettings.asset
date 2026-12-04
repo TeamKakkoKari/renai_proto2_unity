@@ -14,12 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   referenceWidth: 1280
   referenceHeight: 720
-  bubbleX: 305
-  bubbleY: 197
-  bubbleWidth: 749
+  bubbleX: 501
+  bubbleY: 59
+  bubbleWidth: 334
   bubblePadding: 16
-  bubbleTopPadding: 30
-  nameFontSize: 26
+  bubbleTopPadding: 12
+  nameFontSize: 24
   nameHeight: 40
   personalityFontSize: 13
   personalityMinFontSize: 10
@@ -29,10 +29,10 @@ MonoBehaviour:
   nextButtonHeight: 36
   nextButtonFontSize: 16
   bubbleLocked: 0
-  portraitX: 172
-  portraitY: 42
-  portraitWidth: 871
-  portraitHeight: 767
+  portraitX: 450
+  portraitY: 60
+  portraitWidth: 380
+  portraitHeight: 652
   portraitMaxWidth: 320
   portraitLocked: 0
   topBarHeight: 60
@@ -40,8 +40,8 @@ MonoBehaviour:
   statusPillHeight: 44
   statusFontSize: 15
   topBarLocked: 0
-  askPanelX: 35
-  askPanelY: 119
+  askPanelX: 845
+  askPanelY: 364
   askPanelWidth: 464
   askPanelHeight: 340
   chipsAreaWidth: 424
@@ -73,8 +73,8 @@ MonoBehaviour:
   paletteRows: 3
   wordButtonFontSize: 15
   paletteLocked: 0
-  evalCardX: 976
-  evalCardY: 448
+  evalCardX: 972
+  evalCardY: 67
   evalCardWidth: 288
   evalCardHeight: 256
   evalTitleFontSize: 17
