@@ -26,6 +26,10 @@ public class UiSettings : ScriptableObject
     public float bubblePadding = 16f;
     [Tooltip("吹き出しの上余白")]
     public float bubbleTopPadding = 12f;
+    [Tooltip("ONにすると吹き出しのパネル背景色に専用色を使います。OFFのときは従来の生成色になります")]
+    public bool bubblePanelColorOverride = false;
+    [Tooltip("吹き出しのパネル専用色（「パネルの専用色を使う」が ON のときだけ使われます。透明度は色のアルファで調整します）")]
+    public Color bubblePanelColor = new Color(0.98f, 0.96f, 0.90f, 0.97f);
     [Tooltip("名前の文字サイズ")]
     [Range(10, 40)]
     public int nameFontSize = 24;
@@ -90,6 +94,10 @@ public class UiSettings : ScriptableObject
     [Header("上部バー・ステータス")]
     [Tooltip("上部の濃い帯の高さ")]
     public float topBarHeight = 60f;
+    [Tooltip("ONにすると上部の帯の背景色に専用色を使います。OFFのときは従来の生成色になります")]
+    public bool topBarPanelColorOverride = false;
+    [Tooltip("上部の帯の専用色（「帯の専用色を使う」が ON のときだけ使われます。透明度は色のアルファで調整します）")]
+    public Color topBarPanelColor = new Color(0.05f, 0.06f, 0.12f, 0.95f);
     [Tooltip("ステータスピル（好感度・面白さ）の幅")]
     public float statusPillWidth = 240f;
     [Tooltip("ステータスピルの高さ")]
@@ -109,6 +117,10 @@ public class UiSettings : ScriptableObject
     public float askPanelWidth = 464f;
     [Tooltip("発言パネルの高さ")]
     public float askPanelHeight = 340f;
+    [Tooltip("ONにすると発言パネルの背景色に専用色を使います。OFFのときは従来の生成色になります")]
+    public bool askPanelPanelColorOverride = false;
+    [Tooltip("発言パネルの専用色（「パネルの専用色を使う」が ON のときだけ使われます。透明度は色のアルファで調整します）")]
+    public Color askPanelPanelColor = new Color(0.10f, 0.11f, 0.18f, 0.96f);
     [Tooltip("選択中チップ欄の幅。チップの折り返し幅もこの値で決まります")]
     public float chipsAreaWidth = 424f;
     [Tooltip("選択中チップ欄の高さ")]
@@ -135,6 +147,10 @@ public class UiSettings : ScriptableObject
     public float paletteWidth = 944f;
     [Tooltip("パレットの高さ")]
     public float paletteHeight = 256f;
+    [Tooltip("ONにすると単語パレットの背景色に専用色を使います。OFFのときは従来の生成色になります")]
+    public bool palettePanelColorOverride = false;
+    [Tooltip("単語パレットの専用色（「パネルの専用色を使う」が ON のときだけ使われます。透明度は色のアルファで調整します）")]
+    public Color palettePanelColor = new Color(0.98f, 0.96f, 0.90f, 0.97f);
     [Tooltip("検索バーの高さ")]
     public float searchBarHeight = 56f;
     [Tooltip("検索入力欄の幅")]
@@ -188,6 +204,10 @@ public class UiSettings : ScriptableObject
     public float evalCardWidth = 288f;
     [Tooltip("評価カードの高さ")]
     public float evalCardHeight = 256f;
+    [Tooltip("ONにすると評価カードの背景色に専用色を使います。OFFのときは従来の生成色になります")]
+    public bool evalCardPanelColorOverride = false;
+    [Tooltip("評価カードの専用色（「パネルの専用色を使う」が ON のときだけ使われます。透明度は色のアルファで調整します）")]
+    public Color evalCardPanelColor = new Color(0.98f, 0.96f, 0.90f, 0.97f);
     [Tooltip("評価カードの見出しの文字サイズ")]
     [Range(10, 30)]
     public int evalTitleFontSize = 17;

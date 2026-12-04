@@ -60,6 +60,18 @@ using UnityEngine.UI;
 // テクスチャが無い場合は単色矩形へフォールバックする（従来通り）。
 // リフレクションのフィールドアクセスにも null ガードを追加した。
 // エラーになり得る箇所の洗い出し一覧は HANDOVER_引き継ぎ.md に残す。
+// v55: 本格化 Phase 3（最終段階）。①PNG出力: 中央ペインの第2ツール列から、
+// プレビューのゲーム画面部分だけを選択中の表示解像度で PNG 保存できる
+// （描画は UiPngExporter が一時シーン＋カメラで行う。編集中／保存済みの
+// 両方を出力できる）。②グリッド表示と吸着（間隔 8/16/32、設計単位）。
+// ③整列: 右ペインから、選択中部品を画面または他の部品の端・中央へ揃える。
+// ④デザイン設定の拡張: 部品ごとのパネル背景色（上書きスイッチ方式）を
+// UiSettings と MainGame に追加し、プレビューにも反映した。検証には
+// パネル専用色のアルファ過小チェックを追加した。⑤細かなテキストの
+// マウス編集: 左ペインで名前テキスト／セリフテキストを個別に選べ、
+// プレビューで文字を直接ドラッグしてオフセットを調整できる
+// （幅・高さは自動計算のため、リサイズハンドルは付けない）。
+// これで UI調整ツールの本格化計画（Phase 1〜3）は完了。
 public class UiSettingsWindow : EditorWindow
 {
     private const string AssetPath = "Assets/Resources/settings/UiSettings.asset";
@@ -76,6 +88,11 @@ public class UiSettingsWindow : EditorWindow
     private UiLayoutValidator.Result validation; // v45: レイアウト検証の結果
     private bool validationStale;
     private bool compareMode;          // v52: 保存済み設定との比較表示（中央ペインのトグル）
+    private int selectedText = 0;      // v55: 0=部品本体 1=名前テキスト 2=セリフテキスト（吹き出し配下の個別選択）
+    private bool gridMode;             // v55: グリッド表示
+    private int gridStep = 16;         // v55: グリッド間隔（設計単位。8/16/32）
+    private bool snapMode;             // v55: ドラッグのグリッド吸着
+    private int alignTargetSel = 0;    // v55: 整列先の選択位置
     private string profileName = "";   // v52: プロファイル保存名の入力欄
     private List<string> profilePaths; // v52: プロファイル一覧のキャッシュ（null=未取得）
 
@@ -123,6 +140,7 @@ public class UiSettingsWindow : EditorWindow
             tabName = "吹き出し",
             lockField = "bubbleLocked",
             fields = new[] { "bubbleX", "bubbleY", "bubbleWidth", "bubblePadding", "bubbleTopPadding",
+                "bubblePanelColorOverride", "bubblePanelColor",
                 "nameFontSize", "nameHeight", "nameColorOverride", "nameTextColor", "nameOffsetX", "nameOffsetY",
                 "personalityFontSize", "personalityMinFontSize",
                 "dialogueFontSize", "dialogueMinFontSize", "dialogueColorOverride", "dialogueTextColor",
@@ -153,7 +171,8 @@ public class UiSettingsWindow : EditorWindow
         {
             tabName = "上部バー",
             lockField = "topBarLocked",
-            fields = new[] { "topBarHeight", "statusPillWidth", "statusPillHeight", "statusFontSize" },
+            fields = new[] { "topBarHeight", "topBarPanelColorOverride", "topBarPanelColor",
+                "statusPillWidth", "statusPillHeight", "statusFontSize" },
         };
         topBar.rects.Add(new RectBinding { objName = "TopBand", hField = "topBarHeight", topStretchHeight = true });
         topBar.rects.Add(new RectBinding { objName = "AffectionPill", wField = "statusPillWidth", hField = "statusPillHeight" });
@@ -167,6 +186,7 @@ public class UiSettingsWindow : EditorWindow
             tabName = "発言パネル",
             lockField = "askPanelLocked",
             fields = new[] { "askPanelX", "askPanelY", "askPanelWidth", "askPanelHeight",
+                "askPanelPanelColorOverride", "askPanelPanelColor",
                 "chipsAreaWidth", "chipsAreaHeight", "sentenceFontSize",
                 "speakButtonWidth", "speakButtonHeight", "speakButtonFontSize" },
             note = "発言ボタンの縦位置は、実行時に発言プレビューの高さへ合わせて自動でずれるため、プレビューでは大きさだけを変えます。",
@@ -183,6 +203,7 @@ public class UiSettingsWindow : EditorWindow
             tabName = "パレット",
             lockField = "paletteLocked",
             fields = new[] { "paletteX", "paletteY", "paletteWidth", "paletteHeight",
+                "palettePanelColorOverride", "palettePanelColor",
                 "searchBarHeight", "searchFieldWidth", "searchFontSize", "searchPlaceholderFontSize",
                 "searchButtonWidth", "searchButtonFontSize",
                 "tabAreaY", "tabAreaWidth", "tabAreaHeight", "tabButtonHeight", "tabFontSize",
@@ -207,6 +228,7 @@ public class UiSettingsWindow : EditorWindow
             tabName = "評価カード",
             lockField = "evalCardLocked",
             fields = new[] { "evalCardX", "evalCardY", "evalCardWidth", "evalCardHeight",
+                "evalCardPanelColorOverride", "evalCardPanelColor",
                 "evalTitleFontSize", "evalFontSize", "evalReasonFontSize" },
         };
         evalCard.rects.Add(new RectBinding { objName = "EvalCard", xField = "evalCardX", yField = "evalCardY", wField = "evalCardWidth", hField = "evalCardHeight" });
@@ -271,6 +293,11 @@ public class UiSettingsWindow : EditorWindow
         { "evalTitleFontSize", "見出しの文字サイズ" }, { "evalFontSize", "数値行の文字サイズ" },
         { "evalReasonFontSize", "理由文の文字サイズ" },
         { "baseFont", "全体のフォント" }, { "textColor", "本文の文字色" }, { "buttonTextColor", "ボタンの文字色" },
+        { "bubblePanelColorOverride", "パネルの専用色を使う" }, { "bubblePanelColor", "パネルの専用色" },
+        { "topBarPanelColorOverride", "帯の専用色を使う" }, { "topBarPanelColor", "帯の専用色" },
+        { "askPanelPanelColorOverride", "パネルの専用色を使う" }, { "askPanelPanelColor", "パネルの専用色" },
+        { "palettePanelColorOverride", "パネルの専用色を使う" }, { "palettePanelColor", "パネルの専用色" },
+        { "evalCardPanelColorOverride", "パネルの専用色を使う" }, { "evalCardPanelColor", "パネルの専用色" },
     };
 
     // ---------- ウィンドウの開閉 ----------
@@ -455,7 +482,8 @@ public class UiSettingsWindow : EditorWindow
             EditorGUILayout.LabelField("会話画面", EditorStyles.boldLabel);
             TreeRow(1, "立ち絵", 1);
             TreeRow(1, "吹き出し", 0);
-            TreeRow(2, "名前・セリフ", 0); // 選択すると吹き出しの項目を出す
+            TreeTextRow(2, "名前テキスト", 1); // v55: 個別に選んで、プレビューで直接ドラッグできる
+            TreeTextRow(2, "セリフテキスト", 2);
             TreeRow(0, "発言パネル", 3);
             TreeRow(0, "単語パレット", 4);
             TreeRow(0, "評価カード", 5);
@@ -472,12 +500,30 @@ public class UiSettingsWindow : EditorWindow
     {
         var part = Parts[partIndex];
         bool locked = part.lockField != null && GetBool(working, part.lockField);
-        string text = (selectedPart == partIndex ? "▶ " : "　 ")
+        bool sel = selectedPart == partIndex && !(partIndex == 0 && selectedText != 0);
+        string text = (sel ? "▶ " : "　 ")
             + new string('　', indent) + label
             + (locked ? "（ロック中）" : "");
         if (GUILayout.Button(text))
         {
             selectedPart = partIndex;
+            selectedText = 0;
+            Repaint();
+        }
+    }
+
+    // v55: 吹き出し配下のテキスト行（名前／セリフ）。選ぶと吹き出し部品の
+    // プロパティを出しつつ、そのテキストをプレビューで掴める状態にする。
+    private void TreeTextRow(int indent, string label, int textKind)
+    {
+        bool locked = GetBool(working, "bubbleLocked");
+        bool sel = selectedPart == 0 && selectedText == textKind;
+        string text = (sel ? "▶ " : "　 ") + new string('　', indent) + label
+            + (locked ? "（ロック中）" : "");
+        if (GUILayout.Button(text))
+        {
+            selectedPart = 0;
+            selectedText = textKind;
             Repaint();
         }
     }
@@ -620,7 +666,12 @@ public class UiSettingsWindow : EditorWindow
         try // v53: 内容で例外が起きても EndScrollView を必ず実行する（同上）
         {
             EditorGUILayout.LabelField(part.tabName, EditorStyles.boldLabel);
+            if (selectedText != 0 && selectedPart == 0)
+                EditorGUILayout.HelpBox("選択中： " + (selectedText == 1 ? "名前テキスト" : "セリフテキスト") +
+                    "。下の吹き出しの項目のうち、対応する位置オフセットと専用色がこのテキストの設定です。" +
+                    "プレビューでは文字を直接ドラッグしても調整できます。", MessageType.None);
             DrawCurrentRect(part);
+            DrawAlignSection(part);
             DrawPart(part);
             DrawValidation();
         }
@@ -642,6 +693,17 @@ public class UiSettingsWindow : EditorWindow
             EditorGUILayout.LabelField("現在の矩形： なし");
             return;
         }
+        if (selectedText != 0 && p.hasTextRects)
+        {
+            var tr = selectedText == 1 ? p.nameRect : p.dlgRect;
+            string tfx = selectedText == 1 ? "nameOffsetX" : "dialogueOffsetX";
+            string tfy = selectedText == 1 ? "nameOffsetY" : "dialogueOffsetY";
+            EditorGUILayout.LabelField("現在の矩形（設計座標）", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("X： " + Mathf.RoundToInt(tr.x) + "　Y： " + Mathf.RoundToInt(tr.y) + "（吹き出し内の表示位置）");
+            EditorGUILayout.LabelField("幅： " + Mathf.RoundToInt(tr.width) + "　高さ： " + Mathf.RoundToInt(tr.height) + "（自動計算）");
+            EditorGUILayout.LabelField("オフセット： X " + Mathf.RoundToInt(GetFloat(s, tfx)) + " / Y " + Mathf.RoundToInt(GetFloat(s, tfy)));
+            return;
+        }
         EditorGUILayout.LabelField("現在の矩形（設計座標）", EditorStyles.boldLabel);
         string xs = p.xField != null ? Mathf.RoundToInt(GetFloat(s, p.xField)).ToString() : "0（固定）";
         string ys = p.yField != null ? Mathf.RoundToInt(GetFloat(s, p.yField)).ToString() : "0（固定）";
@@ -652,6 +714,92 @@ public class UiSettingsWindow : EditorWindow
         else if (p.partIndex == 0) hs = "自動計算（サンプル文で約 " + Mathf.RoundToInt(p.rect.height) + "）";
         else hs = Mathf.RoundToInt(p.rect.height).ToString();
         EditorGUILayout.LabelField("幅： " + ws + "　高さ： " + hs);
+    }
+
+    // ---------- 整列（v55） ----------
+
+    // 整列先の選択肢（表示名と、対応する PvPart.partIndex。-1 は画面全体）。
+    private static readonly string[] AlignTargetNames =
+        { "画面", "吹き出し", "立ち絵", "上部バー", "発言パネル", "単語パレット", "評価カード" };
+    private static readonly int[] AlignTargetParts = { -1, 0, 1, 2, 3, 4, 5 };
+
+    // 選択中部品を、画面または他の部品の端・中央へ揃える操作。
+    // 結果は部品の直接項目（X/Y）へ数値で反映する。位置が自動計算の部品
+    // （X/Y の項目を持たない）と、テキスト選択中は対象外として無効表示にする。
+    private void DrawAlignSection(PartDef part)
+    {
+        if (part.isCommon) return;
+        EditorGUILayout.Space(4f);
+        EditorGUILayout.LabelField("整列", EditorStyles.boldLabel);
+        var s = working;
+        float resW = Mathf.Max(100f, s.referenceWidth), resH = Mathf.Max(100f, s.referenceHeight);
+        var pvParts = ComputePvParts(s, resW, resH);
+        var sel = FindPvPart(pvParts, selectedPart);
+        bool canX = sel != null && sel.xField != null && selectedText == 0;
+        bool canY = sel != null && sel.yField != null && selectedText == 0;
+        if (!canX && !canY)
+        {
+            EditorGUILayout.LabelField(selectedText != 0
+                ? "テキストは整列の対象外です（ドラッグで調整してください）"
+                : "この部品は位置が自動計算のため整列できません");
+            return;
+        }
+        var options = new List<string>();
+        var optionParts = new List<int>();
+        for (int i = 0; i < AlignTargetNames.Length; i++)
+        {
+            if (AlignTargetParts[i] == selectedPart) continue; // 自分自身は除く
+            options.Add(AlignTargetNames[i]);
+            optionParts.Add(AlignTargetParts[i]);
+        }
+        if (alignTargetSel >= options.Count) alignTargetSel = 0;
+        alignTargetSel = EditorGUILayout.Popup("整列先", alignTargetSel, options.ToArray());
+        int targetPart = optionParts[alignTargetSel];
+        var targetPv = targetPart >= 0 ? FindPvPart(pvParts, targetPart) : null;
+        Rect target = targetPv != null ? targetPv.rect : new Rect(0f, 0f, resW, resH);
+
+        EditorGUI.BeginDisabledGroup(!canX);
+        EditorGUILayout.BeginHorizontal();
+        if (GUILayout.Button("左端")) ApplyAlign(sel, target, 0);
+        if (GUILayout.Button("水平中央")) ApplyAlign(sel, target, 1);
+        if (GUILayout.Button("右端")) ApplyAlign(sel, target, 2);
+        EditorGUILayout.EndHorizontal();
+        EditorGUI.EndDisabledGroup();
+        EditorGUI.BeginDisabledGroup(!canY);
+        EditorGUILayout.BeginHorizontal();
+        if (GUILayout.Button("上端")) ApplyAlign(sel, target, 3);
+        if (GUILayout.Button("垂直中央")) ApplyAlign(sel, target, 4);
+        if (GUILayout.Button("下端")) ApplyAlign(sel, target, 5);
+        EditorGUILayout.EndHorizontal();
+        EditorGUI.EndDisabledGroup();
+    }
+
+    // mode: 0=左端 1=水平中央 2=右端 3=上端 4=垂直中央 5=下端。
+    // 矩形は参照解像度で計算しているため、そのまま設計座標として書き戻せる。
+    private void ApplyAlign(PvPart sel, Rect target, int mode)
+    {
+        RecordUndo("整列");
+        bool dirty = false;
+        if (mode <= 2 && sel.xField != null)
+        {
+            float nx = mode == 0 ? target.x
+                : mode == 1 ? target.x + (target.width - sel.rect.width) * 0.5f
+                : target.xMax - sel.rect.width;
+            dirty |= SetDragField(sel.xField, nx);
+        }
+        if (mode >= 3 && sel.yField != null)
+        {
+            float ny = mode == 3 ? target.y
+                : mode == 4 ? target.y + (target.height - sel.rect.height) * 0.5f
+                : target.yMax - sel.rect.height;
+            dirty |= SetDragField(sel.yField, ny);
+        }
+        if (dirty)
+        {
+            workingSO.Update();
+            captureMessage = null;
+            OnWorkingChanged();
+        }
     }
 
     private void DrawPart(PartDef part)
@@ -762,20 +910,24 @@ public class UiSettingsWindow : EditorWindow
     // 行数から見積もる（文字幅の係数は検証と同じ: 全角=fs×1.08、半角=fs×0.58、
     // 行高=fs×1.50）。
 
-    private const string PreviewNameSample = "リーリア";
-    private const string PreviewPersonalitySample = "とても嬉しそうにしています。";
-    private const string PreviewDialogueSample = "こんにちは。今日は森の奥で薬草を集めるのを、手伝ってくれませんか？";
-    private const string PreviewSentenceSample = "あなたと一緒に森を歩きたいです";
+    internal const string PreviewNameSample = "リーリア";
+    internal const string PreviewPersonalitySample = "とても嬉しそうにしています。";
+    internal const string PreviewDialogueSample = "こんにちは。今日は森の奥で薬草を集めるのを、手伝ってくれませんか？";
+    internal const string PreviewSentenceSample = "あなたと一緒に森を歩きたいです";
 
     // プレビュー上の1部品。rect はプレビュー解像度空間（resW×resH）の矩形。
     // xField 等はドラッグの反映先（設計座標の項目）。null の軸は操作できない。
-    private class PvPart
+    internal class PvPart
     {
         public int partIndex;
         public string name;
         public Rect rect;
         public bool locked;
         public string xField, yField, wField, hField;
+        // v55: 吹き出し専用。名前・セリフの表示矩形（プレビュー解像度空間、
+        // オフセット適用後）。テキストのマウス選択・ドラッグと PNG 出力に使う。
+        public Rect nameRect, dlgRect;
+        public bool hasTextRects;
     }
 
     private int previewRes = 0;      // 0=参照解像度 1=1920×1080 2=960×540
@@ -785,7 +937,7 @@ public class UiSettingsWindow : EditorWindow
     private string statusText = "";
     private string dragInfo;
 
-    private enum DragMode { None, Move, Resize, Pan }
+    private enum DragMode { None, Move, Resize, Pan, TextDrag } // v55: TextDrag を追加
     private DragMode dragMode = DragMode.None;
     private PvPart dragPartRef;
     private int dragEdx, dragEdy;                    // リサイズ方向（有効成分のみ）
@@ -793,6 +945,8 @@ public class UiSettingsWindow : EditorWindow
     private Vector2 dragStartMouse;
     private Vector2 dragStartPan;
     private float dragStartX, dragStartY, dragStartW, dragStartH; // 設計座標
+    private int dragTextKind;                        // v55: テキストドラッグの対象（1=名前 2=セリフ）
+    private float dragStartOffX, dragStartOffY;      // v55: テキストドラッグ開始時のオフセット
     private float dragSx = 1f, dragSy = 1f;
 
     private void GetPreviewRes(out float resW, out float resH)
@@ -803,7 +957,7 @@ public class UiSettingsWindow : EditorWindow
     }
 
     // 指定解像度での部品矩形を、描画順（奥→手前）で返す。
-    private List<PvPart> ComputePvParts(UiSettings s, float resW, float resH)
+    internal List<PvPart> ComputePvParts(UiSettings s, float resW, float resH)
     {
         float refW = Mathf.Max(100f, s.referenceWidth), refH = Mathf.Max(100f, s.referenceHeight);
         float sx = resW / refW, sy = resH / refH, fs = Mathf.Min(sx, sy);
@@ -841,11 +995,21 @@ public class UiSettingsWindow : EditorWindow
         float bubbleH, persH, dlgH;
         int persFs, dlgFs;
         PreviewBubbleLayout(s, sx, sy, fs, out bubbleH, out persH, out dlgH, out persFs, out dlgFs);
+        // v55: 名前・セリフの表示矩形（DrawPvBubble の描画位置と同じ組み立て）
+        float textBoxW = s.bubbleWidth * sx - 2f * s.bubblePadding * sx;
+        float textX = (s.bubbleX + s.bubblePadding) * sx;
+        float nameTopY = s.bubbleY * sy + s.bubbleTopPadding * sy;
+        float dlgTopY = nameTopY + s.nameHeight * sy + 4f * sy + persH + 8f * sy;
         list.Add(new PvPart
         {
             partIndex = 0, name = "吹き出し", locked = s.bubbleLocked,
             rect = new Rect(s.bubbleX * sx, s.bubbleY * sy, s.bubbleWidth * sx, bubbleH),
             xField = "bubbleX", yField = "bubbleY", wField = "bubbleWidth",
+            nameRect = new Rect(textX + s.nameOffsetX * sx, nameTopY + s.nameOffsetY * sy,
+                textBoxW, s.nameHeight * sy),
+            dlgRect = new Rect(textX + s.dialogueOffsetX * sx, dlgTopY + s.dialogueOffsetY * sy,
+                textBoxW, dlgH),
+            hasTextRects = true,
         });
         return list;
     }
@@ -859,7 +1023,7 @@ public class UiSettingsWindow : EditorWindow
     // MainGame.LayoutBubble と同じ組み立てで、サンプル文のときの吹き出し高さと
     // 内側の各要素の高さ・フォントサイズを見積もる（プレビュー解像度空間）。
     // sx=sy=fs=1 のとき、従来（v49）の見積もりと一致する。
-    private static void PreviewBubbleLayout(UiSettings s, float sx, float sy, float fs,
+    internal static void PreviewBubbleLayout(UiSettings s, float sx, float sy, float fs,
         out float bubbleH, out float persH, out float dlgH, out int persFs, out int dlgFs)
     {
         float boxW = s.bubbleWidth * sx - 2f * s.bubblePadding * sx;
@@ -894,7 +1058,7 @@ public class UiSettingsWindow : EditorWindow
 
     // UiLayoutValidator.ComputeSentenceHeight と同じ組み立てで、サンプル文の
     // ときの発言プレビューの高さを見積もる（プレビュー解像度空間）。
-    private static float PreviewSentenceHeight(UiSettings s, float sx, float sy, float fs)
+    internal static float PreviewSentenceHeight(UiSettings s, float sx, float sy, float fs)
     {
         float boxW = s.chipsAreaWidth * sx;
         int baseFs = Mathf.Max(1, Mathf.RoundToInt(s.sentenceFontSize * fs));
@@ -942,6 +1106,40 @@ public class UiSettingsWindow : EditorWindow
         lines = PreviewLines(text, minSize, boxW);
     }
 
+    // ---------- PNG出力（v55） ----------
+
+    // プレビューのゲーム画面部分だけを、選択中の表示解像度で PNG 保存する。
+    // 描画は UiPngExporter（一時シーン＋カメラ方式）が行い、結果は
+    // フッター上のメッセージ欄へ出す。再生中はボタン側で無効化している。
+    private void ExportPreviewPng(UiSettings s, string whichLabel)
+    {
+        if (s == null) return;
+        float resW, resH;
+        GetPreviewRes(out resW, out resH);
+        string defaultName = "ui_preview_" + (s == working ? "working" : "saved") +
+            "_" + Mathf.RoundToInt(resW) + "x" + Mathf.RoundToInt(resH) + ".png";
+        string path = EditorUtility.SaveFilePanel("プレビューを PNG で保存", "", defaultName, "png");
+        if (string.IsNullOrEmpty(path)) return;
+        string error;
+        if (UiPngExporter.Export(this, s, PreviewFontFor(s), bgTex, portraitTex, panelTex,
+                resW, resH, path, out error))
+        {
+            captureMessage = "PNGを出力しました（" + whichLabel + "、" +
+                Mathf.RoundToInt(resW) + "×" + Mathf.RoundToInt(resH) + "）: " + path;
+        }
+        else
+        {
+            captureMessage = "PNG出力に失敗しました: " + error;
+        }
+        Repaint();
+    }
+
+    // 指定した設定に対するプレビュー用フォント（全体フォント優先、無ければ同梱フォント）。
+    private Font PreviewFontFor(UiSettings s)
+    {
+        return s != null && s.baseFont != null ? s.baseFont : fallbackFont;
+    }
+
     // ---------- 中央ペイン ----------
 
     private void DrawCenterPane(float paneH)
@@ -962,14 +1160,28 @@ public class UiSettingsWindow : EditorWindow
         if (GUILayout.Button((compareMode ? "✓ " : "") + "比較")) { compareMode = !compareMode; Repaint(); } // v52
         EditorGUILayout.EndHorizontal();
 
-        float areaH = Mathf.Max(120f, paneH - (compareMode ? 140f : 118f)); // v52: 比較の凡例ぶん
+        // v55: 第2ツール列（PNG出力・グリッド・吸着）
+        EditorGUILayout.BeginHorizontal();
+        EditorGUI.BeginDisabledGroup(EditorApplication.isPlaying);
+        if (GUILayout.Button("PNG出力（編集中）")) ExportPreviewPng(working, "編集中");
+        if (GUILayout.Button("PNG出力（保存済み）")) ExportPreviewPng(settings, "保存済み");
+        EditorGUI.EndDisabledGroup();
+        if (GUILayout.Button((gridMode ? "✓ " : "") + "グリッド")) { gridMode = !gridMode; Repaint(); }
+        EditorGUILayout.LabelField("間隔", GUILayout.Width(30f));
+        if (GUILayout.Button((gridStep == 8 ? "✓ " : "") + "8")) { gridStep = 8; Repaint(); }
+        if (GUILayout.Button((gridStep == 16 ? "✓ " : "") + "16")) { gridStep = 16; Repaint(); }
+        if (GUILayout.Button((gridStep == 32 ? "✓ " : "") + "32")) { gridStep = 32; Repaint(); }
+        if (GUILayout.Button((snapMode ? "✓ " : "") + "吸着")) { snapMode = !snapMode; Repaint(); }
+        EditorGUILayout.EndHorizontal();
+
+        float areaH = Mathf.Max(120f, paneH - (compareMode ? 166f : 144f)); // v55: 第2ツール列ぶんを差し引く
         var area = EditorGUILayout.GetControlRect(false, areaH);
         DrawPreviewArea(area);
 
         EditorGUILayout.LabelField(statusText);
         if (compareMode)
             EditorGUILayout.LabelField("比較表示中： 灰色の破線枠＝保存済みの設定、色付きの部品＝編集中の設定");
-        EditorGUILayout.HelpBox("操作： プレビュー上の部品をクリックで選択、ドラッグで移動、隅・辺の四角（ハンドル）でサイズ変更、右ドラッグで画面をパンできます。解像度はプレビュー確認用で、設定の参照解像度は変わりません。", MessageType.None);
+        EditorGUILayout.HelpBox("操作： プレビュー上の部品をクリックで選択、ドラッグで移動、隅・辺の四角（ハンドル）でサイズ変更、右ドラッグで画面をパンできます。名前・セリフの文字は直接ドラッグすると位置オフセットを調整できます。「吸着」を ON にすると、ドラッグした値がグリッド間隔に吸着します。解像度はプレビュー確認用で、設定の参照解像度は変わりません。", MessageType.None);
         EditorGUILayout.EndVertical();
     }
 
@@ -1017,6 +1229,7 @@ public class UiSettingsWindow : EditorWindow
             if (bgTex != null) GUI.DrawTexture(canvas, bgTex, ScaleMode.ScaleAndCrop);
             else EditorGUI.DrawRect(canvas, new Color(0.66f, 0.78f, 0.90f));
             PvFrame(canvas, border, 1f);
+            if (gridMode) DrawGrid(canvas, scale); // v55
 
             foreach (var p in parts) DrawPvPart(p, labelFs, border, ink, white);
             if (compareMode) DrawSavedOverlay(resW, resH); // v52: 保存済み設定の枠を重ねる
@@ -1025,6 +1238,19 @@ public class UiSettingsWindow : EditorWindow
         finally { GUI.EndGroup(); }
 
         UpdateStatusText(parts);
+    }
+
+    // v55: グリッド線（キャンバスの中にだけ、設計単位の間隔で引く）。
+    // 画面上で細かくなりすぎる間隔では描かない（線だらけで見えなくなるため）。
+    private void DrawGrid(Rect canvas, float scale)
+    {
+        var col = new Color(1f, 1f, 1f, 0.16f);
+        float stepX = gridStep * pvSx * scale, stepY = gridStep * pvSy * scale;
+        if (stepX < 3f || stepY < 3f) return;
+        for (float x = canvas.x + stepX; x < canvas.xMax - 0.5f; x += stepX)
+            EditorGUI.DrawRect(new Rect(x, canvas.y, 1f, canvas.height), col);
+        for (float y = canvas.y + stepY; y < canvas.yMax - 0.5f; y += stepY)
+            EditorGUI.DrawRect(new Rect(canvas.x, y, canvas.width, 1f), col);
     }
 
     private static Vector2 ClampPan(Vector2 p, Rect area, float resW, float resH, float scale)
@@ -1040,6 +1266,21 @@ public class UiSettingsWindow : EditorWindow
         {
             statusText = dragInfo;
             return;
+        }
+        if (selectedText != 0)
+        {
+            var bp = FindPvPart(parts, 0);
+            if (bp != null && bp.hasTextRects)
+            {
+                var s2 = working;
+                string tfx = selectedText == 1 ? "nameOffsetX" : "dialogueOffsetX";
+                string tfy = selectedText == 1 ? "nameOffsetY" : "dialogueOffsetY";
+                statusText = "選択中： " + (selectedText == 1 ? "名前テキスト" : "セリフテキスト") +
+                    "（吹き出し内）　オフセット X " + Mathf.RoundToInt(GetFloat(s2, tfx)) +
+                    " / Y " + Mathf.RoundToInt(GetFloat(s2, tfy)) + "（設計座標）"
+                    + (bp.locked ? "　※ロック中のためドラッグできません" : "　ドラッグで位置を微調整できます");
+                return;
+            }
         }
         var p = FindPvPart(parts, selectedPart);
         if (p == null)
@@ -1078,6 +1319,32 @@ public class UiSettingsWindow : EditorWindow
             }
             if (e.button != 0) return;
 
+            // v55: 名前・セリフのテキストを、吹き出し本体より先に当てる。
+            // セリフは名前より後に描かれる（上に重なる）ため、先に判定する。
+            var bubblePv = FindPvPart(parts, 0);
+            if (bubblePv != null && bubblePv.hasTextRects)
+            {
+                int kind = bubblePv.dlgRect.Contains(cp) ? 2 : bubblePv.nameRect.Contains(cp) ? 1 : 0;
+                if (kind != 0)
+                {
+                    selectedPart = 0;
+                    selectedText = kind;
+                    if (!bubblePv.locked)
+                    {
+                        dragMode = DragMode.TextDrag;
+                        dragPartRef = bubblePv;
+                        dragTextKind = kind;
+                        dragStartCp = cp;
+                        CaptureTextDragStart(kind, sx, sy);
+                        RecordUndo("テキスト位置の調整"); // v52: ドラッグ開始時に1回だけ記録する
+                        GUIUtility.hotControl = cid;
+                    }
+                    e.Use();
+                    Repaint();
+                    return;
+                }
+            }
+
             bool started = false;
             var sel = FindPvPart(parts, selectedPart);
             if (sel != null && !sel.locked)
@@ -1100,6 +1367,7 @@ public class UiSettingsWindow : EditorWindow
                 {
                     if (!parts[i].rect.Contains(cp)) continue;
                     selectedPart = parts[i].partIndex;
+                    selectedText = 0; // v55: 部品本体を選んだらテキスト選択は解除する
                     var p = parts[i];
                     if (!p.locked && (p.xField != null || p.yField != null))
                     {
@@ -1159,17 +1427,57 @@ public class UiSettingsWindow : EditorWindow
     }
 
     // ドラッグ量（プレビュー解像度座標→設計座標）を反映先の項目へ書き戻す。
+    // v55: 吸着が ON のとき、設計座標の値をグリッド間隔の倍数へ丸める。
+    private float SnapDragValue(float v)
+    {
+        if (!snapMode || gridStep <= 0) return v;
+        return Mathf.Round(v / gridStep) * gridStep;
+    }
+
+    private void CaptureTextDragStart(int kind, float sx, float sy)
+    {
+        dragSx = sx; dragSy = sy;
+        dragStartOffX = GetFloat(working, kind == 1 ? "nameOffsetX" : "dialogueOffsetX");
+        dragStartOffY = GetFloat(working, kind == 1 ? "nameOffsetY" : "dialogueOffsetY");
+        UpdateTextDragInfo(kind);
+    }
+
+    private void UpdateTextDragInfo(int kind)
+    {
+        var s = working;
+        dragInfo = "テキスト移動中： " + (kind == 1 ? "名前テキスト" : "セリフテキスト") +
+            "　オフセット X " + Mathf.RoundToInt(GetFloat(s, kind == 1 ? "nameOffsetX" : "dialogueOffsetX")) +
+            " / Y " + Mathf.RoundToInt(GetFloat(s, kind == 1 ? "nameOffsetY" : "dialogueOffsetY")) + "（設計座標）";
+    }
+
     private void ApplyDrag(Vector2 cp)
     {
         var p = dragPartRef;
         if (p == null) return;
         float ddx = (cp.x - dragStartCp.x) / dragSx;
         float ddy = (cp.y - dragStartCp.y) / dragSy;
+        // v55: テキストのドラッグは、対応するオフセット項目だけを動かす
+        // （範囲は項目の Range と同じ -100〜100。吸着もここに効く）。
+        if (dragMode == DragMode.TextDrag)
+        {
+            string tfx = dragTextKind == 1 ? "nameOffsetX" : "dialogueOffsetX";
+            string tfy = dragTextKind == 1 ? "nameOffsetY" : "dialogueOffsetY";
+            bool td = false;
+            td |= SetDragField(tfx, SnapDragValue(Mathf.Clamp(dragStartOffX + ddx, -100f, 100f)));
+            td |= SetDragField(tfy, SnapDragValue(Mathf.Clamp(dragStartOffY + ddy, -100f, 100f)));
+            if (td)
+            {
+                workingSO.Update();
+                OnWorkingChanged();
+            }
+            UpdateTextDragInfo(dragTextKind);
+            return;
+        }
         bool dirty = false;
         if (dragMode == DragMode.Move)
         {
-            if (p.xField != null) dirty |= SetDragField(p.xField, dragStartX + ddx);
-            if (p.yField != null) dirty |= SetDragField(p.yField, dragStartY + ddy);
+            if (p.xField != null) dirty |= SetDragField(p.xField, SnapDragValue(dragStartX + ddx));
+            if (p.yField != null) dirty |= SetDragField(p.yField, SnapDragValue(dragStartY + ddy));
         }
         else if (dragMode == DragMode.Resize)
         {
@@ -1182,6 +1490,8 @@ public class UiSettingsWindow : EditorWindow
                 else if (p.yField != null) { ny = dragStartY + ddy; } // 高さ自動の部品は上辺＝移動
             }
             else if (dragEdy > 0 && p.hField != null) { nh = dragStartH + ddy; }
+            nx = SnapDragValue(nx); ny = SnapDragValue(ny); // v55: 吸着
+            nw = SnapDragValue(nw); nh = SnapDragValue(nh);
             if (p.wField != null)
             {
                 if (nw < 20f) { if (dragEdx < 0 && p.xField != null) nx = dragStartX + (dragStartW - 20f); nw = 20f; }
@@ -1280,6 +1590,13 @@ public class UiSettingsWindow : EditorWindow
         var p = FindPvPart(parts, selectedPart);
         if (p == null) return;
         var accent = new Color(1f, 0.55f, 0.10f);
+        // v55: テキスト選択中は、そのテキストの矩形だけを枠で示す
+        // （幅・高さは自動計算のためハンドルは付けない）。
+        if (selectedText != 0 && p.hasTextRects)
+        {
+            PvFrame(LR(selectedText == 1 ? p.nameRect : p.dlgRect), accent, 2.5f);
+            return;
+        }
         var sr = LR(p.rect);
         PvFrame(sr, accent, 2.5f);
         foreach (var h in GetHandles(p))
@@ -1369,7 +1686,7 @@ public class UiSettingsWindow : EditorWindow
     private void DrawPvTopBar(PvPart p, int labelFs, Color border, Color white)
     {
         var s = working;
-        PvPanel(p.rect, new Color(0.05f, 0.06f, 0.12f, 0.95f), p.locked);
+        PvPanel(p.rect, PvPanelColor(s.topBarPanelColorOverride, s.topBarPanelColor, new Color(0.05f, 0.06f, 0.12f, 0.95f)), p.locked);
         // タイトル（実行時と同じ文言・位置）。部品名ラベルはタイトルと重なるため置かない
         PvLabel(LR(new Rect(148f * pvSx, 14f * pvSy, 420f * pvSx, 26f * pvSy)),
             "ことばを紡ぐ恋愛シミュレーション",
@@ -1409,7 +1726,7 @@ public class UiSettingsWindow : EditorWindow
         float bubbleH, persH, dlgH;
         int persFs, dlgFs;
         PreviewBubbleLayout(s, pvSx, pvSy, pvFs, out bubbleH, out persH, out dlgH, out persFs, out dlgFs);
-        PvPanel(p.rect, new Color(0.98f, 0.96f, 0.90f, 0.97f), p.locked);
+        PvPanel(p.rect, PvPanelColor(s.bubblePanelColorOverride, s.bubblePanelColor, new Color(0.98f, 0.96f, 0.90f, 0.97f)), p.locked);
         float boxW = s.bubbleWidth * pvSx - 2f * s.bubblePadding * pvSx;
         float textX = (s.bubbleX + s.bubblePadding) * pvSx;
         float nameY = s.bubbleY * pvSy + s.bubbleTopPadding * pvSy;
@@ -1436,7 +1753,7 @@ public class UiSettingsWindow : EditorWindow
     {
         var s = working;
         var light = new Color(0.92f, 0.93f, 0.96f);
-        PvPanel(p.rect, new Color(0.10f, 0.11f, 0.18f, 0.96f), p.locked);
+        PvPanel(p.rect, PvPanelColor(s.askPanelPanelColorOverride, s.askPanelPanelColor, new Color(0.10f, 0.11f, 0.18f, 0.96f)), p.locked);
         PvPartName(p.rect, "発言パネル", p.locked, light, TextAnchor.UpperLeft, labelFs);
         // チップ欄（パネル相対 +16,+38。検証の絶対座標 816,130 と等価）
         var chips = new Rect((s.askPanelX + 16f) * pvSx, (s.askPanelY + 38f) * pvSy,
@@ -1460,7 +1777,7 @@ public class UiSettingsWindow : EditorWindow
     private void DrawPvPalette(PvPart p, int labelFs, Color border, Color ink)
     {
         var s = working;
-        PvPanel(p.rect, new Color(0.98f, 0.96f, 0.90f, 0.97f), p.locked);
+        PvPanel(p.rect, PvPanelColor(s.palettePanelColorOverride, s.palettePanelColor, new Color(0.98f, 0.96f, 0.90f, 0.97f)), p.locked);
         float searchY = (s.paletteY + 2f) * pvSy;
         var search = new Rect((s.paletteX + 16f) * pvSx, searchY, s.searchFieldWidth * pvSx, s.searchBarHeight * pvSy);
         PvPanel(search, new Color(0.96f, 0.96f, 0.96f), p.locked);
@@ -1506,7 +1823,7 @@ public class UiSettingsWindow : EditorWindow
     private void DrawPvEval(PvPart p, int labelFs, Color ink)
     {
         var s = working;
-        PvPanel(p.rect, new Color(0.98f, 0.96f, 0.90f, 0.97f), p.locked);
+        PvPanel(p.rect, PvPanelColor(s.evalCardPanelColorOverride, s.evalCardPanelColor, new Color(0.98f, 0.96f, 0.90f, 0.97f)), p.locked);
         // 見出し（実行時と同じ位置: カード上端+10、幅いっぱい中央）
         PvLabel(LR(new Rect(p.rect.x, p.rect.y + 10f * pvSy, p.rect.width, 24f * pvSy)),
             "今回の評価", Mathf.Max(8, Mathf.RoundToInt(s.evalTitleFontSize * pvFs * pvScale)),
@@ -1516,6 +1833,14 @@ public class UiSettingsWindow : EditorWindow
         var nameRect = new Rect(p.rect.x + 4f / pvScale, p.rect.yMax - lh - 2f / pvScale,
             p.rect.width - 8f / pvScale, lh);
         PvLabel(LR(nameRect), "評価カード" + (p.locked ? "（ロック中）" : ""), labelFs, ink, TextAnchor.UpperLeft, false);
+    }
+
+    // v55: パネルの表示色。専用色スイッチ ON のときだけ設定色を使い、それ以外は
+    // 実行時の生成色（引数の従来色）を返す。MainGame.PanelCol と同じ規則で、
+    // プレビューではこの後にロック中のグレー表示（PvFill）が別に掛かる。
+    internal static Color PvPanelColor(bool useOverride, Color settingColor, Color fallback)
+    {
+        return useOverride ? settingColor : fallback;
     }
 
     // ロック中の部品はグレーで描く（値そのものは作業コピーの値を使う）。
