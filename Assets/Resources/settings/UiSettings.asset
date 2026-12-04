@@ -14,15 +14,28 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   referenceWidth: 1280
   referenceHeight: 720
+<<<<<<< HEAD
   bubbleX: 16
   bubbleY: 92
   bubbleWidth: 400
+=======
+<<<<<<< HEAD
+  bubbleX: 233
+  bubbleY: 59
+  bubbleWidth: 602
+=======
+  bubbleX: 32
+  bubbleY: 92
+  bubbleWidth: 334
+>>>>>>> 8aceff05e3c5448902b196ae048c0f1d3ce437da
+>>>>>>> be53ac7a434799c87394402d77f94f0241f600f9
   bubblePadding: 16
   bubbleTopPadding: 12
   nameFontSize: 24
   nameHeight: 40
   nameColorOverride: 0
   nameTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
+<<<<<<< HEAD
   nameOffsetX: 11
   nameOffsetY: 0
   personalityFontSize: 13
@@ -32,6 +45,17 @@ MonoBehaviour:
   dialogueColorOverride: 0
   dialogueTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
   dialogueOffsetX: 17
+=======
+  nameOffsetX: 1
+  nameOffsetY: -33
+  personalityFontSize: 8
+  personalityMinFontSize: 15
+  dialogueFontSize: 40
+  dialogueMinFontSize: 25
+  dialogueColorOverride: 0
+  dialogueTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
+  dialogueOffsetX: 10
+>>>>>>> be53ac7a434799c87394402d77f94f0241f600f9
   dialogueOffsetY: 0
   nextButtonWidth: 128
   nextButtonHeight: 36
@@ -48,8 +72,8 @@ MonoBehaviour:
   statusPillHeight: 44
   statusFontSize: 15
   topBarLocked: 0
-  askPanelX: 800
-  askPanelY: 92
+  askPanelX: 845
+  askPanelY: 364
   askPanelWidth: 464
   askPanelHeight: 340
   chipsAreaWidth: 424
@@ -81,9 +105,15 @@ MonoBehaviour:
   paletteRows: 3
   wordButtonFontSize: 15
   paletteLocked: 0
+<<<<<<< HEAD
   evalCardX: 900
   evalCardY: 448
   evalCardWidth: 360
+=======
+  evalCardX: 972
+  evalCardY: 67
+  evalCardWidth: 288
+>>>>>>> be53ac7a434799c87394402d77f94f0241f600f9
   evalCardHeight: 256
   evalTitleFontSize: 17
   evalFontSize: 17
