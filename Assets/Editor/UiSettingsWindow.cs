@@ -49,6 +49,17 @@ using UnityEngine.UI;
 // 部品矩形を灰色の破線枠でプレビューへ重ね描きする。矩形計算は ComputePvParts
 // を UiSettings 引数化して作業コピーと保存済みで共用する（描画の二重化なし）。
 // PNG出力・グリッド/吸着/整列・デザイン設定拡張は Phase 3 で扱う。
+// v53: プレビューのパネル類が表示されない不具合の修正（A案）と堅牢化。
+// 真因は rounded_panel.png が読み取り不可（isReadable: 0）なのに、GetTintedPanel
+// が GetPixels で色付けコピーを作ろうとして例外になり、BeginGroup〜EndGroup の
+// 間で描画が止まって部品が消え、GUIClip 不均衡エラーも出ていたこと。
+// 色付けコピーを廃止し、元テクスチャを GUI.color の色指定で描く方式へ変えた
+// （ゲーム側 Image の「白スプライト×色指定」と同じ原理）。あわせて
+// DrawPreviewArea のグループと左右ペインのスクロールビューを try/finally で
+// 囲み、描画中に例外が起きても End 側が必ず実行されるようにした。
+// テクスチャが無い場合は単色矩形へフォールバックする（従来通り）。
+// リフレクションのフィールドアクセスにも null ガードを追加した。
+// エラーになり得る箇所の洗い出し一覧は HANDOVER_引き継ぎ.md に残す。
 public class UiSettingsWindow : EditorWindow
 {
     private const string AssetPath = "Assets/Resources/settings/UiSettings.asset";
@@ -282,9 +293,6 @@ public class UiSettingsWindow : EditorWindow
             working = null;
             workingSO = null;
         }
-        foreach (var kv in tintCache)
-            if (kv.Value != null) DestroyImmediate(kv.Value);
-        tintCache.Clear();
     }
 
     private void LoadWorking()
@@ -362,10 +370,9 @@ public class UiSettingsWindow : EditorWindow
 
     private Texture2D bgTex;        // 背景（bg_forest）
     private Texture2D portraitTex;  // 立ち絵（リーリア）
-    private Texture2D panelTex;     // 角丸パネル（白。色は着色コピーで付ける）
+    private Texture2D panelTex;     // 角丸パネル（白。色は GUI.color の色指定で付ける）
     private Font fallbackFont;      // M PLUS Rounded 1c Bold（baseFont 未設定時）
     private bool texLoadTried;
-    private readonly Dictionary<int, Texture2D> tintCache = new Dictionary<int, Texture2D>();
 
     private void LoadPreviewAssets()
     {
@@ -387,27 +394,8 @@ public class UiSettingsWindow : EditorWindow
         }
     }
 
-    // 角丸パネル画像（白）に色を付けたコピーを返す。ゲーム側の Image（白スプライト×
-    // 色指定）と同じ見た目にするため。色ごとに1枚だけ作って使い回す。
-    private Texture2D GetTintedPanel(Color c)
-    {
-        if (panelTex == null) return null;
-        int key = (Mathf.RoundToInt(c.r * 255f) << 24) | (Mathf.RoundToInt(c.g * 255f) << 16) |
-                  (Mathf.RoundToInt(c.b * 255f) << 8) | Mathf.RoundToInt(c.a * 255f);
-        Texture2D tex;
-        if (tintCache.TryGetValue(key, out tex) && tex != null) return tex;
-        tex = new Texture2D(panelTex.width, panelTex.height);
-        var px = panelTex.GetPixels();
-        for (int i = 0; i < px.Length; i++)
-        {
-            var p = px[i];
-            px[i] = new Color(p.r * c.r, p.g * c.g, p.b * c.b, p.a * c.a);
-        }
-        tex.SetPixels(px);
-        tex.Apply();
-        tintCache[key] = tex;
-        return tex;
-    }
+    // v53: パネルの色付けは PvPanel が GUI.color で行う。ピクセルの読み書きは
+    // 一切しない（読み取り不可のテクスチャでも例外にならないため）。
 
     // ---------- 描画（v51: 3ペイン構成） ----------
 
@@ -455,18 +443,21 @@ public class UiSettingsWindow : EditorWindow
         EditorGUILayout.BeginVertical(GUILayout.Width(180f));
         EditorGUILayout.LabelField("部品一覧", EditorStyles.boldLabel);
         scrollLeft = EditorGUILayout.BeginScrollView(scrollLeft, GUILayout.Height(Mathf.Max(120f, paneH - 24f)));
-        EditorGUILayout.LabelField("会話画面", EditorStyles.boldLabel);
-        TreeRow(1, "立ち絵", 1);
-        TreeRow(1, "吹き出し", 0);
-        TreeRow(2, "名前・セリフ", 0); // 選択すると吹き出しの項目を出す
-        TreeRow(0, "発言パネル", 3);
-        TreeRow(0, "単語パレット", 4);
-        TreeRow(0, "評価カード", 5);
-        TreeRow(0, "上部バー", 2);
-        TreeRow(0, "共通", 6);
-        EditorGUILayout.Space(10f);
-        DrawProfileSection(); // v52: 設定プロファイル（部品一覧とは区切って下部に置く）
-        EditorGUILayout.EndScrollView();
+        try // v53: 内容で例外が起きても EndScrollView を必ず実行する（GUIClip 不均衡の防止）
+        {
+            EditorGUILayout.LabelField("会話画面", EditorStyles.boldLabel);
+            TreeRow(1, "立ち絵", 1);
+            TreeRow(1, "吹き出し", 0);
+            TreeRow(2, "名前・セリフ", 0); // 選択すると吹き出しの項目を出す
+            TreeRow(0, "発言パネル", 3);
+            TreeRow(0, "単語パレット", 4);
+            TreeRow(0, "評価カード", 5);
+            TreeRow(0, "上部バー", 2);
+            TreeRow(0, "共通", 6);
+            EditorGUILayout.Space(10f);
+            DrawProfileSection(); // v52: 設定プロファイル（部品一覧とは区切って下部に置く）
+        }
+        finally { EditorGUILayout.EndScrollView(); }
         EditorGUILayout.EndVertical();
     }
 
@@ -619,11 +610,14 @@ public class UiSettingsWindow : EditorWindow
         var part = Parts[selectedPart];
         scrollRight = EditorGUILayout.BeginScrollView(scrollRight,
             GUILayout.Width(316f), GUILayout.Height(paneH));
-        EditorGUILayout.LabelField(part.tabName, EditorStyles.boldLabel);
-        DrawCurrentRect(part);
-        DrawPart(part);
-        DrawValidation();
-        EditorGUILayout.EndScrollView();
+        try // v53: 内容で例外が起きても EndScrollView を必ず実行する（同上）
+        {
+            EditorGUILayout.LabelField(part.tabName, EditorStyles.boldLabel);
+            DrawCurrentRect(part);
+            DrawPart(part);
+            DrawValidation();
+        }
+        finally { EditorGUILayout.EndScrollView(); }
     }
 
     // 選択中部品の現在の矩形（参照解像度での設計座標）を読み取り専用で表示する。
@@ -666,6 +660,7 @@ public class UiSettingsWindow : EditorWindow
     private bool DrawLockRow(PartDef part)
     {
         var prop = workingSO.FindProperty(part.lockField);
+        if (prop == null) return false; // v53: フィールドが見つからなければ描かずに素通りする
         EditorGUILayout.BeginHorizontal();
         EditorGUILayout.LabelField("シーン側の個別変更を優先（ロック）", EditorStyles.label, GUILayout.Width(LabelWidth));
         EditorGUI.BeginChangeCheck();
@@ -1008,16 +1003,19 @@ public class UiSettingsWindow : EditorWindow
         var white = new Color(0.96f, 0.96f, 0.96f);
         int labelFs = Mathf.Clamp(Mathf.RoundToInt(30f * fs * scale), 8, 13);
         GUI.BeginGroup(area);
-        // キャンバス（背景は実物テクスチャ。無ければ単色）
-        var canvas = new Rect(panEff.x, panEff.y, resW * scale, resH * scale);
-        if (bgTex != null) GUI.DrawTexture(canvas, bgTex, ScaleMode.ScaleAndCrop);
-        else EditorGUI.DrawRect(canvas, new Color(0.66f, 0.78f, 0.90f));
-        PvFrame(canvas, border, 1f);
+        try // v53: 描画中に例外が起きても EndGroup を必ず実行する（GUIClip 不均衡の防止）
+        {
+            // キャンバス（背景は実物テクスチャ。無ければ単色）
+            var canvas = new Rect(panEff.x, panEff.y, resW * scale, resH * scale);
+            if (bgTex != null) GUI.DrawTexture(canvas, bgTex, ScaleMode.ScaleAndCrop);
+            else EditorGUI.DrawRect(canvas, new Color(0.66f, 0.78f, 0.90f));
+            PvFrame(canvas, border, 1f);
 
-        foreach (var p in parts) DrawPvPart(p, labelFs, border, ink, white);
-        if (compareMode) DrawSavedOverlay(resW, resH); // v52: 保存済み設定の枠を重ねる
-        DrawSelectionOverlay(parts);
-        GUI.EndGroup();
+            foreach (var p in parts) DrawPvPart(p, labelFs, border, ink, white);
+            if (compareMode) DrawSavedOverlay(resW, resH); // v52: 保存済み設定の枠を重ねる
+            DrawSelectionOverlay(parts);
+        }
+        finally { GUI.EndGroup(); }
 
         UpdateStatusText(parts);
     }
@@ -1519,14 +1517,16 @@ public class UiSettingsWindow : EditorWindow
     }
 
     // 角丸パネルを描く（プレビュー解像度空間の矩形を受け取る）。
-    // 実物の角丸画像を色付けして9スライス描画する。画像が無い場合は単色＋枠線。
+    // 実物の角丸画像（白）を GUI.color の色指定で9スライス描画する
+    // （v53: 色付けコピーを作らない。ゲーム側 Image の「白スプライト×色指定」と
+    // 同じ原理で、読み取り不可のテクスチャでも例外にならない）。
+    // 画像が無い場合は単色＋枠線へフォールバックする。
     private void PvPanel(Rect resRect, Color color, bool locked)
     {
         var r = LR(resRect);
         if (r.width < 3f || r.height < 3f) return;
         Color c = PvFill(locked, color);
-        var tex = GetTintedPanel(c);
-        if (tex == null)
+        if (panelTex == null)
         {
             PvBox(resRect, c, new Color(0.30f, 0.30f, 0.30f));
             return;
@@ -1540,17 +1540,23 @@ public class UiSettingsWindow : EditorWindow
         float[] tus = { 0f, bx, 1f - bx, 1f };
         float[] tvs = { 1f - by, by, 0f };       // 上・中・下の v 開始位置
         float[] tvh = { by, 1f - 2f * by, by };  // 上・中・下の v 高さ
-        for (int j = 0; j < 3; j++)
+        var prevColor = GUI.color;
+        GUI.color = c;
+        try
         {
-            for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++)
             {
-                float dw = dxs[i + 1] - dxs[i], dh = dys[j + 1] - dys[j];
-                if (dw <= 0.5f || dh <= 0.5f) continue;
-                GUI.DrawTextureWithTexCoords(
-                    new Rect(dxs[i], dys[j], dw, dh), tex,
-                    new Rect(tus[i], tvs[j], tus[i + 1] - tus[i], tvh[j]));
+                for (int i = 0; i < 3; i++)
+                {
+                    float dw = dxs[i + 1] - dxs[i], dh = dys[j + 1] - dys[j];
+                    if (dw <= 0.5f || dh <= 0.5f) continue;
+                    GUI.DrawTextureWithTexCoords(
+                        new Rect(dxs[i], dys[j], dw, dh), panelTex,
+                        new Rect(tus[i], tvs[j], tus[i + 1] - tus[i], tvh[j]));
+                }
             }
         }
+        finally { GUI.color = prevColor; } // v53: 色指定は必ず元へ戻す
     }
 
     // 枠線つきの単色矩形（プレビュー解像度空間の矩形を受け取る）。
@@ -1679,26 +1685,35 @@ public class UiSettingsWindow : EditorWindow
 
     private static FieldInfo FieldOf(string name) { return typeof(UiSettings).GetField(name); }
 
+    // v53: フィールド名が見つからない場合は例外にせず既定値を返す／何もしない
+    // （項目名は全て実在を確認済みだが、将来の改名等で落とさないための保険）。
     private static float GetFloat(UiSettings s, string name)
     {
-        var v = FieldOf(name).GetValue(s);
+        var f = FieldOf(name);
+        if (f == null) return 0f;
+        var v = f.GetValue(s);
         return v is int ? (float)(int)v : (float)v;
     }
 
     private static int GetInt(UiSettings s, string name)
     {
-        var v = FieldOf(name).GetValue(s);
+        var f = FieldOf(name);
+        if (f == null) return 0;
+        var v = f.GetValue(s);
         return v is int ? (int)v : Mathf.RoundToInt((float)v);
     }
 
     private static bool GetBool(UiSettings s, string name)
     {
-        return (bool)FieldOf(name).GetValue(s);
+        var f = FieldOf(name);
+        if (f == null) return false;
+        return (bool)f.GetValue(s);
     }
 
     private static void SetFloat(UiSettings s, string name, float value)
     {
         var f = FieldOf(name);
+        if (f == null) return;
         if (f.FieldType == typeof(int)) f.SetValue(s, Mathf.RoundToInt(value));
         else f.SetValue(s, value);
     }
@@ -1706,6 +1721,7 @@ public class UiSettingsWindow : EditorWindow
     private static void SetInt(UiSettings s, string name, int value)
     {
         var f = FieldOf(name);
+        if (f == null) return;
         if (f.FieldType == typeof(int)) f.SetValue(s, value);
         else f.SetValue(s, (float)value);
     }
