@@ -14,15 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   referenceWidth: 1280
   referenceHeight: 720
-<<<<<<< HEAD
-  bubbleX: 16
-  bubbleY: 92
-  bubbleWidth: 388
-=======
   bubbleX: 26
   bubbleY: 84
-  bubbleWidth: 400
->>>>>>> 6c312e214620558fb05eaafb018eaa4f3f7485cc
+  bubbleWidth: 388
   bubblePadding: 16
   bubbleTopPadding: 12
   bubblePanelColorOverride: 0
@@ -31,11 +25,7 @@ MonoBehaviour:
   nameHeight: 40
   nameColorOverride: 0
   nameTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
-<<<<<<< HEAD
-  nameOffsetX: 0
-=======
   nameOffsetX: 1
->>>>>>> 6c312e214620558fb05eaafb018eaa4f3f7485cc
   nameOffsetY: 0
   personalityFontSize: 13
   personalityMinFontSize: 10
@@ -99,23 +89,14 @@ MonoBehaviour:
   paletteRows: 3
   wordButtonFontSize: 15
   paletteLocked: 0
-<<<<<<< HEAD
   evalCardX: 976
-=======
-  evalCardX: 972
->>>>>>> 6c312e214620558fb05eaafb018eaa4f3f7485cc
   evalCardY: 448
   evalCardWidth: 288
   evalCardHeight: 256
   evalCardPanelColorOverride: 0
   evalCardPanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
-<<<<<<< HEAD
   evalTitleFontSize: 18
   evalFontSize: 18
-=======
-  evalTitleFontSize: 17
-  evalFontSize: 17
->>>>>>> 6c312e214620558fb05eaafb018eaa4f3f7485cc
   evalReasonFontSize: 13
   evalValueColorOverride: 0
   evalValueTextColor: {r: 0.16, g: 0.12, b: 0.1, a: 1}
