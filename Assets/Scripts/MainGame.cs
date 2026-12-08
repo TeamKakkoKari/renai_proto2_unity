@@ -1020,7 +1020,7 @@ public class MainGame : MonoBehaviour
             personalityLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
             personalityLabel.verticalOverflow = VerticalWrapMode.Overflow; // v29
             personalityLabel.text = persWrapped;
-            SetRectForce(personalityLabel.rectTransform, padX, y, boxW, persH);
+            SetRectForce(personalityLabel.rectTransform, padX + S.personalityOffsetX, y + S.personalityOffsetY, boxW, persH); // v59: 評価見出しオフセット（v54の名前・セリフと同じ方式。積み上げ位置への上乗せのみで、後続の配置には影響しない）
             y += persH + 8f;
         }
         else if (personalityLabel.gameObject.activeSelf)
@@ -1851,8 +1851,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v58 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v58 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v59 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v59 (Unity版)";
         versionLabel.fontSize = 13;
     }
 

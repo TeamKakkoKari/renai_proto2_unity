@@ -101,6 +101,15 @@ public class UiSettingsWindow : EditorWindow
     private bool gridMode;             // v55: グリッド表示
     private int gridStep = 16;         // v55: グリッド間隔（設計単位。8/16/32）
     private bool snapMode;             // v55: ドラッグのグリッド吸着
+    // v59: プレビューの部品名タグ（注釈）の表示設定。ゲームデータではないため
+    // UiSettings には入れず、EditorPrefs に保存して次回も維持する。
+    private const string TagVisibleKey = "RenaiProto2.UiSettingsWindow.TagVisible";
+    private const string TagSizeKey = "RenaiProto2.UiSettingsWindow.TagSize";
+    private bool tagVisible = true;    // v59: 部品名タグの表示/非表示
+    private int tagSizeSel = 1;        // v59: タグの大きさ（0=小 1=中 2=大）
+    // タグの文字サイズ（画面px）。プレビューの拡大縮小には連動させず、
+    // 注釈として常に一定の読みやすさを保つ。
+    private int TagFontSize { get { return tagSizeSel == 0 ? 9 : tagSizeSel == 2 ? 14 : 11; } }
     private int alignTargetSel = 0;    // v55: 整列先の選択位置
     private int hoverPart = -1;        // v57: 実効ホバー中の部品（-1=なし）
     private int hoverText = 0;         // v57: 実効ホバー中のテキスト（0=部品本体 1=名前 2=セリフ）
@@ -158,11 +167,11 @@ public class UiSettingsWindow : EditorWindow
             fields = new[] { "bubbleX", "bubbleY", "bubbleWidth", "bubblePadding", "bubbleTopPadding",
                 "bubblePanelColorOverride", "bubblePanelColor",
                 "nameFontSize", "nameHeight", "nameColorOverride", "nameTextColor", "nameOffsetX", "nameOffsetY",
-                "personalityFontSize", "personalityMinFontSize",
+                "personalityFontSize", "personalityMinFontSize", "personalityOffsetX", "personalityOffsetY",
                 "dialogueFontSize", "dialogueMinFontSize", "dialogueColorOverride", "dialogueTextColor",
                 "dialogueOffsetX", "dialogueOffsetY",
                 "nextButtonWidth", "nextButtonHeight", "nextButtonFontSize" },
-            note = "余白と最小文字サイズは、実行時に文字量へ合わせて吹き出しを組み直すための値です（シーンプレビューには反映されませんが、プレビューには余白が反映されます）。吹き出しの高さはセリフ量で自動計算されるため、設定項目はありません。名前とセリフには、専用色（スイッチ ON のときだけ有効）と位置オフセット（自動配置への上乗せ）の細かな設定があります。",
+            note = "余白と最小文字サイズは、実行時に文字量へ合わせて吹き出しを組み直すための値です（シーンプレビューには反映されませんが、プレビューには余白が反映されます）。吹き出しの高さはセリフ量で自動計算されるため、設定項目はありません。名前・評価見出し・セリフには、位置オフセット（自動配置への上乗せ）の細かな設定があります（名前とセリフには専用色のスイッチもあります）。",
         };
         bubble.rects.Add(new RectBinding { objName = "SpeechBubble", xField = "bubbleX", yField = "bubbleY", wField = "bubbleWidth" });
         bubble.rects.Add(new RectBinding { objName = "NameLabel", hField = "nameHeight" });
@@ -282,6 +291,7 @@ public class UiSettingsWindow : EditorWindow
         { "nameColorOverride", "名前の専用色を使う" }, { "nameTextColor", "名前の専用色" },
         { "nameOffsetX", "名前の横位置オフセット" }, { "nameOffsetY", "名前の縦位置オフセット" },
         { "personalityFontSize", "評価見出しの文字サイズ" }, { "personalityMinFontSize", "評価見出しの最小文字サイズ" },
+        { "personalityOffsetX", "評価見出しの横位置オフセット" }, { "personalityOffsetY", "評価見出しの縦位置オフセット" },
         { "dialogueFontSize", "セリフの文字サイズ" }, { "dialogueMinFontSize", "セリフの最小文字サイズ" },
         { "dialogueColorOverride", "セリフの専用色を使う" }, { "dialogueTextColor", "セリフの専用色" },
         { "dialogueOffsetX", "セリフの横位置オフセット" }, { "dialogueOffsetY", "セリフの縦位置オフセット" },
@@ -338,6 +348,8 @@ public class UiSettingsWindow : EditorWindow
         titleContent = new GUIContent("UI調整");
         wantsMouseMove = true; // v57: ホバー強調をマウス移動へ即追従させる
         Undo.undoRedoPerformed += OnUndoRedoPerformed; // v52
+        tagVisible = EditorPrefs.GetBool(TagVisibleKey, true); // v59
+        tagSizeSel = Mathf.Clamp(EditorPrefs.GetInt(TagSizeKey, 1), 0, 2); // v59
         LoadWorking();
         LoadPreviewAssets();
     }
@@ -1242,6 +1254,14 @@ public class UiSettingsWindow : EditorWindow
         if (GUILayout.Button((gridStep == 16 ? "✓ " : "") + "16")) { gridStep = 16; Repaint(); }
         if (GUILayout.Button((gridStep == 32 ? "✓ " : "") + "32")) { gridStep = 32; Repaint(); }
         if (GUILayout.Button((snapMode ? "✓ " : "") + "吸着")) { snapMode = !snapMode; Repaint(); }
+        // v59: 部品名タグの表示切替と大きさ（ゲームデータではないため EditorPrefs に保存）
+        if (GUILayout.Button((tagVisible ? "✓ " : "") + "タグ")) { tagVisible = !tagVisible; EditorPrefs.SetBool(TagVisibleKey, tagVisible); Repaint(); }
+        EditorGUI.BeginDisabledGroup(!tagVisible);
+        EditorGUILayout.LabelField("大きさ", GUILayout.Width(36f));
+        if (GUILayout.Button((tagSizeSel == 0 ? "✓ " : "") + "小")) { tagSizeSel = 0; EditorPrefs.SetInt(TagSizeKey, 0); Repaint(); }
+        if (GUILayout.Button((tagSizeSel == 1 ? "✓ " : "") + "中")) { tagSizeSel = 1; EditorPrefs.SetInt(TagSizeKey, 1); Repaint(); }
+        if (GUILayout.Button((tagSizeSel == 2 ? "✓ " : "") + "大")) { tagSizeSel = 2; EditorPrefs.SetInt(TagSizeKey, 2); Repaint(); }
+        EditorGUI.EndDisabledGroup();
         EditorGUILayout.EndHorizontal();
 
         float areaH = Mathf.Max(120f, paneH - (compareMode ? 166f : 144f)); // v55: 第2ツール列ぶんを差し引く
@@ -1251,7 +1271,7 @@ public class UiSettingsWindow : EditorWindow
         EditorGUILayout.LabelField(statusText);
         if (compareMode)
             EditorGUILayout.LabelField("比較表示中： 灰色の破線枠＝保存済みの設定、色付きの部品＝編集中の設定");
-        EditorGUILayout.HelpBox("操作： プレビュー上の部品をクリックで選択、ドラッグで移動、隅・辺の四角（ハンドル）でサイズ変更、右ドラッグで画面をパンできます。マウスを乗せた部品や文字は水色の枠で強調され、ステータス行にも「ホバー中」と名前が出ます（左の部品一覧の行に乗せても連動します）。名前・セリフの文字は直接ドラッグすると位置オフセットを調整できます。「吸着」を ON にすると、ドラッグした値がグリッド間隔に吸着します。解像度はプレビュー確認用で、設定の参照解像度は変わりません。", MessageType.None);
+        EditorGUILayout.HelpBox("操作： プレビュー上の部品をクリックで選択、ドラッグで移動、隅・辺の四角（ハンドル）でサイズ変更、右ドラッグで画面をパンできます。マウスを乗せた部品や文字は水色の枠で強調され、ステータス行にも「ホバー中」と名前が出ます（左の部品一覧の行に乗せても連動します）。名前・セリフの文字は直接ドラッグすると位置オフセットを調整できます。「吸着」を ON にすると、ドラッグした値がグリッド間隔に吸着します。各部品の名前タグは「タグ」で表示を切り替え、「大きさ」で文字の大きさを変更できます（この設定はこのPCのエディタ内にだけ保存されます）。解像度はプレビュー確認用で、設定の参照解像度は変わりません。", MessageType.None);
         EditorGUILayout.EndVertical();
     }
 
@@ -1291,7 +1311,6 @@ public class UiSettingsWindow : EditorWindow
         var border = new Color(0.30f, 0.30f, 0.30f);
         var ink = new Color(0.22f, 0.18f, 0.14f);
         var white = new Color(0.96f, 0.96f, 0.96f);
-        int labelFs = Mathf.Clamp(Mathf.RoundToInt(30f * fs * scale), 8, 13);
         GUI.BeginGroup(area);
         try // v53: 描画中に例外が起きても EndGroup を必ず実行する（GUIClip 不均衡の防止）
         {
@@ -1302,7 +1321,7 @@ public class UiSettingsWindow : EditorWindow
             PvFrame(canvas, border, 1f);
             if (gridMode) DrawGrid(canvas, scale); // v55
 
-            foreach (var p in parts) DrawPvPart(p, labelFs, border, ink, white);
+            foreach (var p in parts) DrawPvPart(p, border, ink, white);
             if (compareMode) DrawSavedOverlay(resW, resH); // v52: 保存済み設定の枠を重ねる
             DrawHoverOverlay(parts); // v57: ホバー強調（選択枠より下に描く）
             DrawSelectionOverlay(parts);
@@ -1874,20 +1893,20 @@ public class UiSettingsWindow : EditorWindow
     // ---------- プレビューの部品描画 ----------
 
     // 色は実行時（MainGame の生成色）に合わせる。ロック中の部品はグレーで描く。
-    private void DrawPvPart(PvPart p, int labelFs, Color border, Color ink, Color white)
+    private void DrawPvPart(PvPart p, Color border, Color ink, Color white)
     {
         switch (p.partIndex)
         {
-            case 1: DrawPvPortrait(p, labelFs, border, ink); break;
-            case 2: DrawPvTopBar(p, labelFs, border, white); break;
-            case 4: DrawPvPalette(p, labelFs, border, ink); break;
-            case 5: DrawPvEval(p, labelFs, ink); break;
-            case 3: DrawPvAsk(p, labelFs, border, white); break;
-            case 0: DrawPvBubble(p, labelFs, border, ink, white); break;
+            case 1: DrawPvPortrait(p, border, ink); break;
+            case 2: DrawPvTopBar(p, border, white); break;
+            case 4: DrawPvPalette(p, border, ink); break;
+            case 5: DrawPvEval(p, ink); break;
+            case 3: DrawPvAsk(p, border, white); break;
+            case 0: DrawPvBubble(p, border, ink, white); break;
         }
     }
 
-    private void DrawPvPortrait(PvPart p, int labelFs, Color border, Color ink)
+    private void DrawPvPortrait(PvPart p, Color border, Color ink)
     {
         var s = working;
         var r = p.rect; // プレビュー解像度空間
@@ -1899,16 +1918,16 @@ public class UiSettingsWindow : EditorWindow
             float dw = portraitTex.width * ts * pvSx, dh = portraitTex.height * ts * pvSy;
             var tr = new Rect(r.x + (r.width - dw) * 0.5f, r.y + (r.height - dh) * 0.5f, dw, dh);
             GUI.DrawTexture(LR(tr), portraitTex, ScaleMode.StretchToFill);
-            PvPartName(r, "立ち絵", p.locked, ink, TextAnchor.UpperLeft, labelFs);
+            PvTag(r, "立ち絵", p.locked, false);
         }
         else
         {
             PvBox(r, PvFill(p.locked, new Color(0.87f, 0.80f, 0.93f)), border);
-            PvPartName(r, "立ち絵", p.locked, ink, TextAnchor.MiddleCenter, labelFs);
+            PvTag(r, "立ち絵", p.locked, false);
         }
     }
 
-    private void DrawPvTopBar(PvPart p, int labelFs, Color border, Color white)
+    private void DrawPvTopBar(PvPart p, Color border, Color white)
     {
         var s = working;
         PvPanel(p.rect, PvPanelColor(s.topBarPanelColorOverride, s.topBarPanelColor, new Color(0.05f, 0.06f, 0.12f, 0.95f)), p.locked);
@@ -1945,7 +1964,7 @@ public class UiSettingsWindow : EditorWindow
         EditorGUI.DrawRect(LR(barFill), new Color(0.45f, 0.9f, 0.55f));
     }
 
-    private void DrawPvBubble(PvPart p, int labelFs, Color border, Color ink, Color white)
+    private void DrawPvBubble(PvPart p, Color border, Color ink, Color white)
     {
         var s = working;
         float bubbleH, persH, dlgH;
@@ -1959,9 +1978,9 @@ public class UiSettingsWindow : EditorWindow
             PreviewNameSample, Mathf.Max(8, Mathf.RoundToInt(s.nameFontSize * pvFs * pvScale)),
             s.nameColorOverride ? s.nameTextColor : new Color(0.25f, 0.45f, 0.25f), TextAnchor.UpperLeft, true); // v54
         float persY = nameY + s.nameHeight * pvSy + 4f * pvSy;
-        PvWrapText(LR(new Rect(textX, persY, boxW, persH)),
+        PvWrapText(LR(new Rect(textX + s.personalityOffsetX * pvSx, persY + s.personalityOffsetY * pvSy, boxW, persH)),
             PreviewPersonalitySample, Mathf.Max(8, Mathf.RoundToInt(persFs * pvScale)),
-            new Color(0.32f, 0.28f, 0.22f));
+            new Color(0.32f, 0.28f, 0.22f)); // v59: 評価見出しオフセット
         float dlgY = persY + persH + 8f * pvSy;
         PvWrapText(LR(new Rect(textX + s.dialogueOffsetX * pvSx, dlgY + s.dialogueOffsetY * pvSy, boxW, dlgH)),
             PreviewDialogueSample, Mathf.Max(8, Mathf.RoundToInt(dlgFs * pvScale)),
@@ -1974,17 +1993,17 @@ public class UiSettingsWindow : EditorWindow
             ink, TextAnchor.MiddleCenter, false);
     }
 
-    private void DrawPvAsk(PvPart p, int labelFs, Color border, Color white)
+    private void DrawPvAsk(PvPart p, Color border, Color white)
     {
         var s = working;
         var light = new Color(0.92f, 0.93f, 0.96f);
         PvPanel(p.rect, PvPanelColor(s.askPanelPanelColorOverride, s.askPanelPanelColor, new Color(0.10f, 0.11f, 0.18f, 0.96f)), p.locked);
-        PvPartName(p.rect, "発言パネル", p.locked, light, TextAnchor.UpperLeft, labelFs);
+        PvTag(p.rect, "発言パネル", p.locked, false);
         // チップ欄（パネル相対 +16,+38。検証の絶対座標 816,130 と等価）
         var chips = new Rect((s.askPanelX + 16f) * pvSx, (s.askPanelY + 38f) * pvSy,
             (s.chipsAreaWidth + 8f) * pvSx, (s.chipsAreaHeight + 8f) * pvSy);
         PvPanel(chips, new Color(0.17f, 0.19f, 0.30f, 0.95f), p.locked);
-        PvPartName(chips, "チップ欄", false, light, TextAnchor.UpperLeft, labelFs);
+        PvTag(chips, "チップ欄", false, false);
         // 発言プレビュー（パネル相対 +16,+156）と発言ボタン（+20, プレビュー下+20）
         float sentH = PreviewSentenceHeight(s, pvSx, pvSy, pvFs);
         var sent = new Rect((s.askPanelX + 16f) * pvSx, s.askPanelY * pvSy + 156f * pvSy,
@@ -1999,7 +2018,7 @@ public class UiSettingsWindow : EditorWindow
             white, TextAnchor.MiddleCenter, false);
     }
 
-    private void DrawPvPalette(PvPart p, int labelFs, Color border, Color ink)
+    private void DrawPvPalette(PvPart p, Color border, Color ink)
     {
         var s = working;
         PvPanel(p.rect, PvPanelColor(s.palettePanelColorOverride, s.palettePanelColor, new Color(0.98f, 0.96f, 0.90f, 0.97f)), p.locked);
@@ -2020,7 +2039,7 @@ public class UiSettingsWindow : EditorWindow
             ink, TextAnchor.MiddleCenter, false);
         var tabs = new Rect((s.paletteX + 16f) * pvSx, s.tabAreaY * pvSy, s.tabAreaWidth * pvSx, s.tabAreaHeight * pvSy);
         PvPanel(tabs, new Color(0.82f, 0.86f, 0.93f), p.locked);
-        PvPartName(tabs, "タブ欄", false, ink, TextAnchor.UpperLeft, labelFs);
+        PvTag(tabs, "タブ欄", false, false);
         // 単語グリッド: 枠の中にセルを簡易に描く（MainGame のセル計算と同じ）
         int cols = Mathf.Max(1, s.paletteColumns);
         int rows = Mathf.Max(1, s.paletteRows);
@@ -2036,16 +2055,18 @@ public class UiSettingsWindow : EditorWindow
                     PvFill(p.locked, new Color(0.97f, 0.97f, 0.95f)), border);
             }
         }
-        // パレットの部品名は、グリッドの下に空きがあるときだけそこへ置く（重なり防止）
+        // パレットの部品名は、グリッドの下の空きスペースに置く（重なり防止）。
+        // v59: 空きがチップより小さいときは PvTag が真上（グリッド下端側）へ逃がす。
         float gridBottom = (s.paletteGridY + s.paletteGridHeight) * pvSy;
-        if (p.rect.yMax >= gridBottom + 30f * pvSy)
+        float slotH = p.rect.yMax - (gridBottom + 4f * pvSy);
+        if (slotH > 4f)
         {
-            PvPartName(new Rect((s.paletteX + 16f) * pvSx, gridBottom + 4f * pvSy, 300f * pvSx, 26f * pvSy),
-                "単語パレット", p.locked, ink, TextAnchor.UpperLeft, labelFs);
+            PvTag(new Rect((s.paletteX + 16f) * pvSx, gridBottom + 4f * pvSy, 300f * pvSx, slotH),
+                "単語パレット", p.locked, false);
         }
     }
 
-    private void DrawPvEval(PvPart p, int labelFs, Color ink)
+    private void DrawPvEval(PvPart p, Color ink)
     {
         var s = working;
         PvPanel(p.rect, PvPanelColor(s.evalCardPanelColorOverride, s.evalCardPanelColor, new Color(0.98f, 0.96f, 0.90f, 0.97f)), p.locked);
@@ -2081,11 +2102,8 @@ public class UiSettingsWindow : EditorWindow
                 PvLabel(LR(new Rect(valueX + mainW, rowY, valueW - mainW, 24f * pvSy)),
                     evalDeltas[i], evalFs, evalDeltaColors[i], TextAnchor.UpperLeft, true);
         }
-        // 部品名は見出しと重ならないよう左下に置く
-        float lh = (labelFs + 4f) / pvScale; // 画面px→プレビュー解像度単位
-        var nameRect = new Rect(p.rect.x + 4f / pvScale, p.rect.yMax - lh - 2f / pvScale,
-            p.rect.width - 8f / pvScale, lh);
-        PvLabel(LR(nameRect), "評価カード" + (p.locked ? "（ロック中）" : ""), labelFs, ink, TextAnchor.UpperLeft, false);
+        // 部品名タグは見出し（上部中央）と重ならないよう左下に置く（v59: チップ形式）
+        PvTag(p.rect, "評価カード", p.locked, true);
     }
 
     // v55: パネルの表示色。専用色スイッチ ON のときだけ設定色を使い、それ以外は
@@ -2155,24 +2173,38 @@ public class UiSettingsWindow : EditorWindow
             Mathf.Max(0f, outer.width - 2f), Mathf.Max(0f, outer.height - 2f)), fill);
     }
 
-    // 部品名の小さなラベル。部品の内側にだけ置き、収まらない場合は描かない
+    // v59: 部品名タグ。半透明の濃色チップ＋白文字で統一し、部品の左上内側
+    // （bottom=true のときは左下内側）に置く。チップが内側に収まらない場合は
+    // 部品の真上に逃がし、それもキャンバス外になる場合は描かない
     // （UI厳守事項: 文字の重なり・はみ出しを出さない）。
-    private void PvPartName(Rect resRect, string name, bool locked, Color color, TextAnchor anchor, int labelFs)
+    // 大きさと表示/非表示は EditorPrefs の個人設定（TagFontSize / tagVisible）で、
+    // ゲームデータ（UiSettings）には含めない。
+    private void PvTag(Rect resRect, string name, bool locked, bool bottom)
     {
+        if (!tagVisible) return;
+        int fs = TagFontSize;
+        float chipH = fs + 5f;
+        var r = LR(resRect); // 画面座標
         string text = name;
         if (locked)
         {
+            // 「（ロック中）」付きが内側に収まる場合だけ付ける（収まらなければ名前のみ）
             string withLock = name + "（ロック中）";
-            if (PreviewTextW(withLock, labelFs) <= resRect.width * pvScale - 10f) text = withLock;
+            if (PreviewTextW(withLock, fs) + 10f <= r.width - 4f && chipH <= r.height - 2f)
+                text = withLock;
         }
-        var r = LR(resRect);
-        Rect lr;
-        if (anchor == TextAnchor.MiddleCenter) lr = r;
-        else if (anchor == TextAnchor.MiddleLeft)
-            lr = new Rect(r.x + 4f, r.y, Mathf.Max(0f, r.width - 8f), r.height);
-        else
-            lr = new Rect(r.x + 4f, r.y + 2f, Mathf.Max(0f, r.width - 8f), labelFs + 4f);
-        PvLabel(lr, text, labelFs, color, anchor, false);
+        float chipW = PreviewTextW(text, fs) + 10f;
+        float x = r.x + 2f;
+        float y = bottom ? r.yMax - chipH - 2f : r.y + 2f;
+        if (chipW > r.width - 4f || chipH > r.height - 2f)
+        {
+            y = r.y - chipH - 2f; // 部品の真上へ逃がす
+            if (y < pvPan.y) return; // キャンバス上端より上になる場合は描かない
+        }
+        var chip = new Rect(x, y, chipW, chipH);
+        EditorGUI.DrawRect(chip, new Color(0.08f, 0.09f, 0.12f, 0.80f));
+        PvLabel(new Rect(chip.x + 5f, chip.y, Mathf.Max(0f, chipW - 10f), chipH),
+            text, fs, new Color(0.96f, 0.96f, 0.96f), TextAnchor.MiddleLeft, false);
     }
 
     // 単一行ラベル（画面座標の矩形を受け取る）。推定の文字幅が枠を超える場合は

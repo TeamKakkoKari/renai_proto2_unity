@@ -51,6 +51,12 @@ public class UiSettings : ScriptableObject
     [Tooltip("評価見出しの最小文字サイズ（長い見出しはここまで縮小します）")]
     [Range(8, 30)]
     public int personalityMinFontSize = 10;
+    [Tooltip("評価見出しテキストの横位置の微調整（+で右へ）。自動レイアウトで決まった位置への上乗せで、他の要素の配置には影響しません")]
+    [Range(-100, 100)]
+    public float personalityOffsetX = 0f;
+    [Tooltip("評価見出しテキストの縦位置の微調整（+で下へ）。自動レイアウトで決まった位置への上乗せで、他の要素の配置には影響しません")]
+    [Range(-100, 100)]
+    public float personalityOffsetY = 0f;
     [Tooltip("セリフの文字サイズ")]
     [Range(10, 40)]
     public int dialogueFontSize = 22;

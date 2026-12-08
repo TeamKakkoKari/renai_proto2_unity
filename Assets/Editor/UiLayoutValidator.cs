@@ -22,6 +22,8 @@ using UnityEngine;
 // 問題にならないため数えない）。
 // v56: 評価カードの数値はラベルと分離し、専用色＋オフセットを適用する。
 // 検証は数値欄（ラベル幅の直後から）を対象にし、数値とラベルの重なりも見る。
+// v59: 評価見出し（吹き出し中段）にも位置オフセットが付いたため、名前・セリフと
+// 同じくオフセット適用後の矩形が吹き出し枠内に収まるかをチェックする。
 public static class UiLayoutValidator
 {
     // 境界がぴったり接する配置（タイマーバーの下端448＝パレット上端448など）を
@@ -422,19 +424,24 @@ public static class UiLayoutValidator
                     P("bubble") + "想定最長文では吹き出しの高さが上限（340px）を超えます。長いセリフが下のパレット側へはみ出すおそれがあります");
         }
 
-        // ---------- 吹き出しの内側（名前・セリフ。v54: オフセット適用後） ----------
+        // ---------- 吹き出しの内側（名前・評価見出し・セリフ。v54/v59: オフセット適用後） ----------
         if (ctx.Active("bubble"))
         {
             var bName = new PartRect("名前テキスト", "bubble",
                 bubble.x + ctx.X(S.bubblePadding + S.nameOffsetX),
                 bubble.y + ctx.Y(S.bubbleTopPadding + S.nameOffsetY),
                 ctx.W(S.bubbleWidth - 2f * S.bubblePadding), ctx.H(S.nameHeight));
+            var bPers = new PartRect("評価見出しテキスト", "bubble",
+                bubble.x + ctx.X(S.bubblePadding + S.personalityOffsetX),
+                bubble.y + ctx.Y(S.bubbleTopPadding) + ctx.H(S.nameHeight) + ctx.Y(4)
+                    + ctx.Y(S.personalityOffsetY),
+                ctx.W(S.bubbleWidth - 2f * S.bubblePadding), persH);
             var bDlg = new PartRect("セリフテキスト", "bubble",
                 bubble.x + ctx.X(S.bubblePadding + S.dialogueOffsetX),
                 bubble.y + ctx.Y(S.bubbleTopPadding) + ctx.H(S.nameHeight) + ctx.Y(4)
                     + persH + ctx.Y(8) + ctx.Y(S.dialogueOffsetY),
                 ctx.W(S.bubbleWidth - 2f * S.bubblePadding), dlgH);
-            foreach (var c in new[] { bName, bDlg })
+            foreach (var c in new[] { bName, bPers, bDlg })
             {
                 ctx.Count();
                 if (!Inside(c, bubble, FitTol))
