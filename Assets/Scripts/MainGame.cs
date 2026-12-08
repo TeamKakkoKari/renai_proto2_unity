@@ -932,6 +932,27 @@ public class MainGame : MonoBehaviour
         else SetRectForce(rt, x, y, w, 24f);
     }
 
+    // v58: 評価の数値表示は「変更前 → 現在（増減）」形式に統一する（旧形式の
+    // 「増減 → 現在」では、左の数字が変化量だと分かりにくかった）。増減は
+    // クランプ後の実績値（現在 − 変更前）で出すので、3つの数字は常に
+    // つじつまが合う。変更前は適用直前の実値を控えて渡すこと（現在値から
+    // 変化量を逆算すると、クランプで張り付いたときに実際の変更前とずれる）。
+    private static string FormatStatChange(int before, int now)
+    {
+        int d = now - before;
+        return before + " → " + now + "（" + (d >= 0 ? "+" + d : d.ToString()) + "）";
+    }
+
+    // v58: 評価カード用。増減の括弧部分だけ色分けする（プラス=青緑、
+    // マイナス=赤、ゼロ=灰色）。数値全体の色は Text.color 側（v56 の
+    // evalValueTextColor 設定）に従い、色タグは増減部分にだけ付ける。
+    private static string FormatStatChangeRich(int before, int now)
+    {
+        int d = now - before;
+        string col = d > 0 ? "#1F8A70" : (d < 0 ? "#D64545" : "#8A8A8A");
+        return before + " → " + now + "<color=" + col + ">（" + (d >= 0 ? "+" + d : d.ToString()) + "）</color>";
+    }
+
     // v56: 評価カードの数値行1行分（ラベル＋数値）を作る。数値はラベルの直後に
     // 置く別の Text で、位置オフセットと専用色は数値だけに効く。ラベルの文字・
     // サイズ・色は従来通り。シーン再利用時は MkLabel が文字等を設定しないため、
@@ -944,6 +965,10 @@ public class MainGame : MonoBehaviour
         label.text = labelText;
         value = MkLabel(ct, "―", S.evalFontSize, EvalValueColor(rowColor), EvalValueX(labelText), rowY + S.evalValueOffsetY, EvalValueWidth(labelText), 24, TextAnchor.UpperLeft, valueName);
         value.text = "―";
+        // v58: 数値は「変更前 → 現在（増減）」で長くなったため、折り返しで
+        // 2行目が消えるのを防いで1行表示を保証する。最長でも（到達し得る
+        // 変化量の範囲では）カードの右余白の内側に収まる幅しかない。
+        value.horizontalOverflow = HorizontalWrapMode.Overflow;
         if (!S.evalCardLocked)
         {
             label.fontSize = S.evalFontSize;
@@ -1826,8 +1851,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v56 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v56 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v58 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v58 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -3012,6 +3037,7 @@ public class MainGame : MonoBehaviour
         // ここでは結果を受け取ってステータスへ反映し、保存するだけ。
         var outcome = ReactionResolver.Resolve(selected, res, ana, AffectionOf(cid));
         int delta = outcome.delta;
+        int affBefore = AffectionOf(cid); // v58: 表示用に変更前の実値を控える（クランプされるため現在値から逆算できない）
         affection[cid] = Mathf.Clamp(AffectionOf(cid) + delta, -20, 100);
         SaveAffection();
         turnCount++;
@@ -3036,8 +3062,10 @@ public class MainGame : MonoBehaviour
         }
         // 面白さ・信頼度の変化量も ReactionResolver が決める（好感度とは別の物差し）
         int funDelta = outcome.funDelta;
+        int funBefore = FunOf(cid); // v58: 表示用に変更前の実値を控える
         fun[cid] = Mathf.Clamp(FunOf(cid) + funDelta, 0, 100);
         int trustDelta = outcome.trustDelta;
+        int trustBefore = TrustOf(cid); // v58: 表示用に変更前の実値を控える
         trust[cid] = Mathf.Clamp(TrustOf(cid) + trustDelta, 0, 100);
         SaveAffection();
         // フェーズ制: 質問に紐づくフラグ（評価が届いたときだけ）と、リザルト用のラン統計
@@ -3061,8 +3089,8 @@ public class MainGame : MonoBehaviour
         // 全文はバックログに残す（LogLine は全理由を出す）。
         var rparts = new List<string>();
         foreach (var r in reasons.GetRange(0, Mathf.Min(3, reasons.Count))) rparts.Add("・" + r);
-        string head = "好感度 " + (delta >= 0 ? "+" + delta : delta.ToString()) + " → " + AffectionOf(cid)
-            + " ｜ 面白さ " + (funDelta >= 0 ? "+" + funDelta : funDelta.ToString()) + " → " + FunOf(cid);
+        string head = "好感度 " + FormatStatChange(affBefore, AffectionOf(cid))
+            + " ｜ 面白さ " + FormatStatChange(funBefore, FunOf(cid));
         if (isTimeout) head = "⏱ 時間切れで無言になってしまった… " + head;
         if (J.GetBool(res, "scene_change"))
         {
@@ -3076,9 +3104,9 @@ public class MainGame : MonoBehaviour
         LayoutBubble();
         if (evalAffValue != null)
         {
-            evalAffValue.text = (delta >= 0 ? "+" + delta : delta.ToString()) + " → " + AffectionOf(cid); // v56: 数値だけを数値欄に書く
-            evalFunValue.text = (funDelta >= 0 ? "+" + funDelta : funDelta.ToString()) + " → " + FunOf(cid);
-            evalTrustValue.text = (trustDelta >= 0 ? "+" + trustDelta : trustDelta.ToString()) + " → " + TrustOf(cid);
+            evalAffValue.text = FormatStatChangeRich(affBefore, AffectionOf(cid)); // v58: 「変更前 → 現在（増減）」、増減だけ色分け
+            evalFunValue.text = FormatStatChangeRich(funBefore, FunOf(cid));
+            evalTrustValue.text = FormatStatChangeRich(trustBefore, TrustOf(cid));
             SetFittedText(resultLabel, string.Join(" ", rparts), 13, 10);
         }
         LogLine("評価", head + " " + string.Join(" ", rparts) + " ｜ 解析: " + ana.Summary());
