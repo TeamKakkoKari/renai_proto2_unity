@@ -29,7 +29,7 @@ MonoBehaviour:
   nameOffsetY: 0
   personalityFontSize: 13
   personalityMinFontSize: 10
-  dialogueFontSize: 10
+  dialogueFontSize: 22
   dialogueMinFontSize: 13
   dialogueColorOverride: 0
   dialogueTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
@@ -52,8 +52,8 @@ MonoBehaviour:
   statusPillHeight: 44
   statusFontSize: 15
   topBarLocked: 0
-  askPanelX: 753
-  askPanelY: 117
+  askPanelX: 800
+  askPanelY: 92
   askPanelWidth: 464
   askPanelHeight: 340
   askPanelPanelColorOverride: 0

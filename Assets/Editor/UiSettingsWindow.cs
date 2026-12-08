@@ -2054,12 +2054,17 @@ public class UiSettingsWindow : EditorWindow
             "今回の評価", Mathf.Max(8, Mathf.RoundToInt(s.evalTitleFontSize * pvFs * pvScale)),
             ink, TextAnchor.MiddleCenter, true);
         // v56: 数値行（ラベル＋数値）。数値はラベルの直後からで、専用色と
-        // オフセットを反映する。サンプル数値は「+12 → 87」。
+        // オフセットを反映する。
+        // v58: サンプル数値は実行時と同じ「変更前 → 現在（増減）」形式にし、
+        // 増減部分は実行時と同じ色分け（プラス=青緑、ゼロ=灰色）で別々に描く。
         var evalRowColor = new Color(0.30f, 0.22f, 0.18f);
         var evalValueColor = s.evalValueColorOverride ? s.evalValueTextColor : evalRowColor;
         int evalFs = Mathf.Max(8, Mathf.RoundToInt(s.evalFontSize * pvFs * pvScale));
         string[] evalLabels = { "♥ 好感度", "😊 面白さ", "🤝 信頼度" };
         float[] evalRows = { 42f, 70f, 98f };
+        string[] evalMains = { "75 → 87", "35 → 37", "9 → 9" }; // v58: サンプルの「変更前 → 現在」
+        string[] evalDeltas = { "（+12）", "（+2）", "（+0）" }; // v58: サンプルの増減部分
+        Color[] evalDeltaColors = { new Color(0.12f, 0.54f, 0.44f), new Color(0.12f, 0.54f, 0.44f), new Color(0.54f, 0.54f, 0.54f) };
         for (int i = 0; i < 3; i++)
         {
             float rowY = p.rect.y + (evalRows[i] + s.evalValueOffsetY) * pvSy;
@@ -2070,7 +2075,11 @@ public class UiSettingsWindow : EditorWindow
             float valueX = p.rect.x + (16f + labelW + s.evalValueOffsetX) * pvSx;
             float valueW = Mathf.Max(40f, s.evalCardWidth - 32f - labelW - s.evalValueOffsetX) * pvSx;
             PvLabel(LR(new Rect(valueX, rowY, valueW, 24f * pvSy)),
-                "+12 → 87", evalFs, evalValueColor, TextAnchor.UpperLeft, true);
+                evalMains[i], evalFs, evalValueColor, TextAnchor.UpperLeft, true);
+            float mainW = PreviewTextW(evalMains[i], evalFs);
+            if (valueW - mainW > 10f)
+                PvLabel(LR(new Rect(valueX + mainW, rowY, valueW - mainW, 24f * pvSy)),
+                    evalDeltas[i], evalFs, evalDeltaColors[i], TextAnchor.UpperLeft, true);
         }
         // 部品名は見出しと重ならないよう左下に置く
         float lh = (labelFs + 4f) / pvScale; // 画面px→プレビュー解像度単位
