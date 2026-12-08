@@ -81,6 +81,16 @@ using UnityEngine.UI;
 // あわせて、ドラッグ可能な対象では移動カーソル、選択中部品のハンドルでは
 // リサイズ方向のカーソルを EditorGUIUtility.AddCursorRect で出す。
 // 強調表示は編集用表示なので PNG 出力には含めない（UiPngExporter は不変）。
+// v60: 部品名タグが「黒い箱だけ描かれて文字が出ない」不具合の修正。真因は
+// チップ幅 = 推定文字幅 + 10、文字枠 = チップ幅 - 10（= 推定文字幅ちょうど）で、
+// PvLabel の安全装置（推定文字幅 > 枠幅 - 2 で描かない）に常時引っかかり、
+// 安全装置のない背景だけが残っていたこと。配置計算を純関数 TryPlaceTagChip に
+// 切り出し、チップ幅を推定文字幅 + 16（文字枠は推定文字幅 + 6）にして安全装置を
+// 必ず通過できるようにし、配置できた場合のみ背景と文字をセットで描く。
+// あわせて、パレットのタグは空き帯に収まらない場合にグリッドへ逃がさず
+// 描かないようにし、他のタグの逃がし先も他の部品・配置済みタグと重なる
+// 場合は採用しない（重なり判定は DrawPreviewArea が pvParts / pvPlacedTags で
+// 渡す）。幅計算と配置規則は tagcheck で機械検証する。
 public class UiSettingsWindow : EditorWindow
 {
     private const string AssetPath = "Assets/Resources/settings/UiSettings.asset";
@@ -1278,6 +1288,8 @@ public class UiSettingsWindow : EditorWindow
     // プレビューの表示変換（現在のフレームの値）。描画とマウス処理で共有する。
     private Vector2 pvPan;
     private float pvScale = 1f, pvSx = 1f, pvSy = 1f, pvFs = 1f;
+    private List<PvPart> pvParts; // v60: 描画中の部品一覧（タグの重なり判定用）
+    private readonly List<Rect> pvPlacedTags = new List<Rect>(); // v60: 配置済みタグの画面矩形
 
     // プレビュー解像度空間の矩形 → 画面（グループ内ローカル）座標への変換。
     private Rect LR(float x, float y, float w, float h)
@@ -1304,6 +1316,8 @@ public class UiSettingsWindow : EditorWindow
         pvPan = panEff; pvScale = scale; pvSx = sx; pvSy = sy; pvFs = fs;
 
         var parts = ComputePvParts(working, resW, resH);
+        pvParts = parts; // v60: タグ配置の重なり判定に使う
+        pvPlacedTags.Clear();
         HandlePreviewMouse(area, parts, panEff, scale, sx, sy);
         UpdateEffectiveHover(); // v57
 
@@ -1918,12 +1932,12 @@ public class UiSettingsWindow : EditorWindow
             float dw = portraitTex.width * ts * pvSx, dh = portraitTex.height * ts * pvSy;
             var tr = new Rect(r.x + (r.width - dw) * 0.5f, r.y + (r.height - dh) * 0.5f, dw, dh);
             GUI.DrawTexture(LR(tr), portraitTex, ScaleMode.StretchToFill);
-            PvTag(r, "立ち絵", p.locked, false);
+            PvTag(p, r, "立ち絵", p.locked, false, true);
         }
         else
         {
             PvBox(r, PvFill(p.locked, new Color(0.87f, 0.80f, 0.93f)), border);
-            PvTag(r, "立ち絵", p.locked, false);
+            PvTag(p, r, "立ち絵", p.locked, false, true);
         }
     }
 
@@ -1998,12 +2012,12 @@ public class UiSettingsWindow : EditorWindow
         var s = working;
         var light = new Color(0.92f, 0.93f, 0.96f);
         PvPanel(p.rect, PvPanelColor(s.askPanelPanelColorOverride, s.askPanelPanelColor, new Color(0.10f, 0.11f, 0.18f, 0.96f)), p.locked);
-        PvTag(p.rect, "発言パネル", p.locked, false);
+        PvTag(p, p.rect, "発言パネル", p.locked, false, true);
         // チップ欄（パネル相対 +16,+38。検証の絶対座標 816,130 と等価）
         var chips = new Rect((s.askPanelX + 16f) * pvSx, (s.askPanelY + 38f) * pvSy,
             (s.chipsAreaWidth + 8f) * pvSx, (s.chipsAreaHeight + 8f) * pvSy);
         PvPanel(chips, new Color(0.17f, 0.19f, 0.30f, 0.95f), p.locked);
-        PvTag(chips, "チップ欄", false, false);
+        PvTag(p, chips, "チップ欄", false, false, true);
         // 発言プレビュー（パネル相対 +16,+156）と発言ボタン（+20, プレビュー下+20）
         float sentH = PreviewSentenceHeight(s, pvSx, pvSy, pvFs);
         var sent = new Rect((s.askPanelX + 16f) * pvSx, s.askPanelY * pvSy + 156f * pvSy,
@@ -2039,7 +2053,8 @@ public class UiSettingsWindow : EditorWindow
             ink, TextAnchor.MiddleCenter, false);
         var tabs = new Rect((s.paletteX + 16f) * pvSx, s.tabAreaY * pvSy, s.tabAreaWidth * pvSx, s.tabAreaHeight * pvSy);
         PvPanel(tabs, new Color(0.82f, 0.86f, 0.93f), p.locked);
-        PvTag(tabs, "タブ欄", false, false);
+        // 真上へ逃がす場合に検索行（検索欄・変換ボタン2つ）と重ならないよう、それらを blockers に渡す
+        PvTag(p, tabs, "タブ欄", false, false, true, search, conv, free);
         // 単語グリッド: 枠の中にセルを簡易に描く（MainGame のセル計算と同じ）
         int cols = Mathf.Max(1, s.paletteColumns);
         int rows = Mathf.Max(1, s.paletteRows);
@@ -2056,13 +2071,14 @@ public class UiSettingsWindow : EditorWindow
             }
         }
         // パレットの部品名は、グリッドの下の空きスペースに置く（重なり防止）。
-        // v59: 空きがチップより小さいときは PvTag が真上（グリッド下端側）へ逃がす。
+        // v60: 空きに収まらない場合はグリッドへ重ねて描かず、タグ自体を出さない
+        // （allowAbove: false。v59 の「真上へ逃がす」はグリッドに重なって見えた）。
         float gridBottom = (s.paletteGridY + s.paletteGridHeight) * pvSy;
         float slotH = p.rect.yMax - (gridBottom + 4f * pvSy);
         if (slotH > 4f)
         {
-            PvTag(new Rect((s.paletteX + 16f) * pvSx, gridBottom + 4f * pvSy, 300f * pvSx, slotH),
-                "単語パレット", p.locked, false);
+            PvTag(p, new Rect((s.paletteX + 16f) * pvSx, gridBottom + 4f * pvSy, 300f * pvSx, slotH),
+                "単語パレット", p.locked, false, false);
         }
     }
 
@@ -2103,7 +2119,7 @@ public class UiSettingsWindow : EditorWindow
                     evalDeltas[i], evalFs, evalDeltaColors[i], TextAnchor.UpperLeft, true);
         }
         // 部品名タグは見出し（上部中央）と重ならないよう左下に置く（v59: チップ形式）
-        PvTag(p.rect, "評価カード", p.locked, true);
+        PvTag(p, p.rect, "評価カード", p.locked, true, true);
     }
 
     // v55: パネルの表示色。専用色スイッチ ON のときだけ設定色を使い、それ以外は
@@ -2173,13 +2189,93 @@ public class UiSettingsWindow : EditorWindow
             Mathf.Max(0f, outer.width - 2f), Mathf.Max(0f, outer.height - 2f)), fill);
     }
 
-    // v59: 部品名タグ。半透明の濃色チップ＋白文字で統一し、部品の左上内側
-    // （bottom=true のときは左下内側）に置く。チップが内側に収まらない場合は
-    // 部品の真上に逃がし、それもキャンバス外になる場合は描かない
-    // （UI厳守事項: 文字の重なり・はみ出しを出さない）。
-    // 大きさと表示/非表示は EditorPrefs の個人設定（TagFontSize / tagVisible）で、
-    // ゲームデータ（UiSettings）には含めない。
-    private void PvTag(Rect resRect, string name, bool locked, bool bottom)
+    // 部品名タグ（v59 でチップ形式に統一、v60 で配置計算とセット描画を保証）。
+    // 半透明の濃色チップ＋白文字で、部品の左上内側（bottom=true のときは
+    // 左下内側）に置く。大きさと表示/非表示は EditorPrefs の個人設定
+    // （TagFontSize / tagVisible）で、ゲームデータ（UiSettings）には含めない。
+    // v60: v59 ではチップ幅 = 推定文字幅 + 10、文字枠 = チップ幅 - 10（= 推定
+    // 文字幅ちょうど）だったため、PvLabel の安全装置（推定文字幅 > 枠幅 - 2 で
+    // 描かない）に常時引っかかり、背景だけが描かれる不具合があった。
+    // 対策として、配置計算を純関数 TryPlaceTagChip に切り出し、配置が決まった
+    // ときだけ背景と文字を必ずセットで描く。配置できない（収まらない・逃がし
+    // 先が他の部品や配置済みタグと重なる）場合はタグ自体を描かない。
+
+    // チップ幅 = 推定文字幅 + TagChipWidthPad。文字枠はチップの左右
+    // TagChipTextInset 内側に取るため、文字枠の幅は
+    // 推定文字幅 + (TagChipWidthPad - 2 * TagChipTextInset) = 推定文字幅 + 6 と
+    // なり、PvLabel の安全装置を必ず通過する（tagcheck で機械検証する）。
+    internal const float TagChipWidthPad = 16f;
+    internal const float TagChipTextInset = 5f;
+
+    // タグの配置計算（純関数・画面座標）。host はタグを置く部品（または部品内の
+    // 帯）の画面矩形。候補は ①ホスト内側（2px の余白を持って完全に収まる場合
+    // のみ）→ ②ホストの真上（allowAbove のときだけ）。
+    // blockers の使い分け: ①は所属部品の中の話なので、他の部品の矩形は障害に
+    // しない（このレイアウトでは部品矩形同士が重なる箇所があり、所属部品は
+    // 描画順で上に来る）。配置済みタグと部品内の他の要素（insideBlockers）だけ
+    // を避ける。②は所属部品の外へ出るため、他の部品の矩形（aboveBlockers に
+    // 含めて渡す）とも重なる場合は不採用で、キャンバス上端より上も不採用。
+    // true のときだけ chip（背景）と label（文字枠）の両方が返る。
+    internal static bool TryPlaceTagChip(string text, int fontSize, Rect host, bool bottom,
+        bool allowAbove, float canvasTop, List<Rect> insideBlockers,
+        List<Rect> aboveBlockers, out Rect chip, out Rect label)
+    {
+        chip = new Rect();
+        label = new Rect();
+        if (string.IsNullOrEmpty(text) || fontSize <= 0) return false;
+        float chipW = PreviewTextW(text, fontSize) + TagChipWidthPad;
+        float chipH = fontSize + 5f;
+        // 文字枠（チップの左右内側）が PvLabel の安全装置を通過できることを
+        // 配置より先に保証する。通過できない場合はチップごと描かない。
+        if (!PvLabelFits(text, fontSize,
+                new Rect(0f, 0f, chipW - TagChipTextInset * 2f, chipH)))
+            return false;
+        var inner = new Rect(host.x + 2f, host.y + 2f,
+            Mathf.Max(0f, host.width - 4f), Mathf.Max(0f, host.height - 4f));
+        // 候補①: ホスト内側（bottom=false は左上、true は左下）
+        var inside = new Rect(inner.x, bottom ? inner.yMax - chipH : inner.y, chipW, chipH);
+        if (TagChipContained(inner, inside) && !TagChipOverlaps(inside, insideBlockers))
+        {
+            chip = inside;
+            label = new Rect(inside.x + TagChipTextInset, inside.y,
+                inside.width - TagChipTextInset * 2f, inside.height);
+            return true;
+        }
+        // 候補②: ホストの真上へ逃がす
+        if (allowAbove)
+        {
+            var above = new Rect(host.x + 2f, host.y - chipH - 2f, chipW, chipH);
+            if (above.y >= canvasTop && !TagChipOverlaps(above, aboveBlockers))
+            {
+                chip = above;
+                label = new Rect(above.x + TagChipTextInset, above.y,
+                    above.width - TagChipTextInset * 2f, above.height);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool TagChipContained(Rect outer, Rect inner)
+    {
+        return inner.x >= outer.x && inner.y >= outer.y
+            && inner.xMax <= outer.xMax && inner.yMax <= outer.yMax;
+    }
+
+    private static bool TagChipOverlaps(Rect r, List<Rect> blockers)
+    {
+        if (blockers == null) return false;
+        for (int i = 0; i < blockers.Count; i++)
+        {
+            var b = blockers[i];
+            if (r.x < b.xMax && b.x < r.xMax && r.y < b.yMax && b.y < r.yMax)
+                return true;
+        }
+        return false;
+    }
+
+    private void PvTag(PvPart owner, Rect resRect, string name, bool locked, bool bottom,
+        bool allowAbove, params Rect[] extraBlockersRes)
     {
         if (!tagVisible) return;
         int fs = TagFontSize;
@@ -2190,29 +2286,52 @@ public class UiSettingsWindow : EditorWindow
         {
             // 「（ロック中）」付きが内側に収まる場合だけ付ける（収まらなければ名前のみ）
             string withLock = name + "（ロック中）";
-            if (PreviewTextW(withLock, fs) + 10f <= r.width - 4f && chipH <= r.height - 2f)
+            if (PreviewTextW(withLock, fs) + TagChipWidthPad <= r.width - 4f && chipH <= r.height - 4f)
                 text = withLock;
         }
-        float chipW = PreviewTextW(text, fs) + 10f;
-        float x = r.x + 2f;
-        float y = bottom ? r.yMax - chipH - 2f : r.y + 2f;
-        if (chipW > r.width - 4f || chipH > r.height - 2f)
+        // 重なってはいけない矩形（画面座標）。内側配置では配置済みタグと部品内の
+        // 他の要素だけを避け、真上への逃がしでは他の部品の矩形も避ける
+        // （TryPlaceTagChip のコメント参照）。
+        var insideBlockers = new List<Rect>();
+        insideBlockers.AddRange(pvPlacedTags);
+        var aboveBlockers = new List<Rect>();
+        if (pvParts != null)
         {
-            y = r.y - chipH - 2f; // 部品の真上へ逃がす
-            if (y < pvPan.y) return; // キャンバス上端より上になる場合は描かない
+            foreach (var q in pvParts)
+                if (owner == null || q.partIndex != owner.partIndex) aboveBlockers.Add(LR(q.rect));
         }
-        var chip = new Rect(x, y, chipW, chipH);
+        aboveBlockers.AddRange(pvPlacedTags);
+        if (extraBlockersRes != null)
+        {
+            foreach (var e in extraBlockersRes)
+            {
+                var er = LR(e);
+                insideBlockers.Add(er);
+                aboveBlockers.Add(er);
+            }
+        }
+        Rect chip, label;
+        if (!TryPlaceTagChip(text, fs, r, bottom, allowAbove, pvPan.y,
+                insideBlockers, aboveBlockers, out chip, out label))
+            return; // 配置できない場合はタグ自体を描かない（背景だけ/文字だけにしない）
         EditorGUI.DrawRect(chip, new Color(0.08f, 0.09f, 0.12f, 0.80f));
-        PvLabel(new Rect(chip.x + 5f, chip.y, Mathf.Max(0f, chipW - 10f), chipH),
-            text, fs, new Color(0.96f, 0.96f, 0.96f), TextAnchor.MiddleLeft, false);
+        PvLabel(label, text, fs, new Color(0.96f, 0.96f, 0.96f), TextAnchor.MiddleLeft, false);
+        pvPlacedTags.Add(chip);
+    }
+
+    // PvLabel の安全装置（はみ出し防止）と同じ条件。推定の文字幅が枠に
+    // 収まらないラベルは描かれない。タグ配置の事前判定にも使う（v60）。
+    internal static bool PvLabelFits(string text, int fontSize, Rect r)
+    {
+        if (r.width < 10f || r.height < fontSize + 2f) return false;
+        return PreviewTextW(text, fontSize) <= r.width - 2f;
     }
 
     // 単一行ラベル（画面座標の矩形を受け取る）。推定の文字幅が枠を超える場合は
     // 描かない（はみ出し防止）。
     private void PvLabel(Rect r, string text, int fontSize, Color color, TextAnchor anchor, bool bold)
     {
-        if (r.width < 10f || r.height < fontSize + 2f) return;
-        if (PreviewTextW(text, fontSize) > r.width - 2f) return;
+        if (!PvLabelFits(text, fontSize, r)) return;
         var style = new GUIStyle();
         style.font = PreviewFont;
         style.fontSize = fontSize;
