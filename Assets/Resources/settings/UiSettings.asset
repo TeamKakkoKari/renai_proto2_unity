@@ -16,14 +16,16 @@ MonoBehaviour:
   referenceHeight: 720
   bubbleX: 16
   bubbleY: 92
-  bubbleWidth: 400
+  bubbleWidth: 388
   bubblePadding: 16
   bubbleTopPadding: 12
+  bubblePanelColorOverride: 0
+  bubblePanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
   nameFontSize: 24
   nameHeight: 40
   nameColorOverride: 0
   nameTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
-  nameOffsetX: 11
+  nameOffsetX: 0
   nameOffsetY: 0
   personalityFontSize: 13
   personalityMinFontSize: 10
@@ -37,8 +39,6 @@ MonoBehaviour:
   nextButtonHeight: 36
   nextButtonFontSize: 16
   bubbleLocked: 0
-  bubblePanelColorOverride: 0
-  bubblePanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
   portraitX: 450
   portraitY: 60
   portraitWidth: 380
@@ -46,16 +46,18 @@ MonoBehaviour:
   portraitMaxWidth: 320
   portraitLocked: 0
   topBarHeight: 60
+  topBarPanelColorOverride: 0
+  topBarPanelColor: {r: 0.05, g: 0.06, b: 0.12, a: 0.95}
   statusPillWidth: 240
   statusPillHeight: 44
   statusFontSize: 15
   topBarLocked: 0
-  topBarPanelColorOverride: 0
-  topBarPanelColor: {r: 0.05, g: 0.06, b: 0.12, a: 0.95}
   askPanelX: 800
   askPanelY: 92
   askPanelWidth: 464
   askPanelHeight: 340
+  askPanelPanelColorOverride: 0
+  askPanelPanelColor: {r: 0.1, g: 0.11, b: 0.18, a: 0.96}
   chipsAreaWidth: 424
   chipsAreaHeight: 74
   sentenceFontSize: 22
@@ -63,12 +65,12 @@ MonoBehaviour:
   speakButtonHeight: 54
   speakButtonFontSize: 24
   askPanelLocked: 0
-  askPanelPanelColorOverride: 0
-  askPanelPanelColor: {r: 0.1, g: 0.11, b: 0.18, a: 0.96}
   paletteX: 16
   paletteY: 448
   paletteWidth: 944
   paletteHeight: 256
+  palettePanelColorOverride: 0
+  palettePanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
   searchBarHeight: 56
   searchFieldWidth: 540
   searchFontSize: 22
@@ -87,22 +89,20 @@ MonoBehaviour:
   paletteRows: 3
   wordButtonFontSize: 15
   paletteLocked: 0
-  palettePanelColorOverride: 0
-  palettePanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
-  evalCardX: 972
+  evalCardX: 976
   evalCardY: 448
   evalCardWidth: 288
   evalCardHeight: 256
-  evalTitleFontSize: 17
-  evalFontSize: 17
+  evalCardPanelColorOverride: 0
+  evalCardPanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
+  evalTitleFontSize: 18
+  evalFontSize: 18
   evalReasonFontSize: 13
   evalValueColorOverride: 0
   evalValueTextColor: {r: 0.16, g: 0.12, b: 0.1, a: 1}
   evalValueOffsetX: 0
   evalValueOffsetY: 0
   evalCardLocked: 0
-  evalCardPanelColorOverride: 0
-  evalCardPanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
   baseFont: {fileID: 0}
   textColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
   buttonTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
