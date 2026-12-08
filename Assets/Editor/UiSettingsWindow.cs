@@ -72,6 +72,15 @@ using UnityEngine.UI;
 // プレビューで文字を直接ドラッグしてオフセットを調整できる
 // （幅・高さは自動計算のため、リサイズハンドルは付けない）。
 // これで UI調整ツールの本格化計画（Phase 1〜3）は完了。
+// v57: プレビューのホバー強調。マウスカーソルが触れている部品・名前テキスト・
+// セリフテキストを、プレビュー側で水色の細枠＋薄い色重ねで示し（選択中の
+// オレンジ太枠とは区別する。ロック中は灰色）、ステータス行にも「ホバー中：
+// 〜」と名前を出す。左ペインの部品一覧の行に乗せた場合も、対応要素が
+// プレビューで強調される。当たり判定はドラッグ開始判定と共用する
+// （HitTextKind / HitPartOnly）。ドラッグ中はドラッグ対象の強調を維持する。
+// あわせて、ドラッグ可能な対象では移動カーソル、選択中部品のハンドルでは
+// リサイズ方向のカーソルを EditorGUIUtility.AddCursorRect で出す。
+// 強調表示は編集用表示なので PNG 出力には含めない（UiPngExporter は不変）。
 public class UiSettingsWindow : EditorWindow
 {
     private const string AssetPath = "Assets/Resources/settings/UiSettings.asset";
@@ -93,6 +102,13 @@ public class UiSettingsWindow : EditorWindow
     private int gridStep = 16;         // v55: グリッド間隔（設計単位。8/16/32）
     private bool snapMode;             // v55: ドラッグのグリッド吸着
     private int alignTargetSel = 0;    // v55: 整列先の選択位置
+    private int hoverPart = -1;        // v57: 実効ホバー中の部品（-1=なし）
+    private int hoverText = 0;         // v57: 実効ホバー中のテキスト（0=部品本体 1=名前 2=セリフ）
+    private int pvHoverPart = -1;      // v57: プレビュー側で算出したホバー部品
+    private int pvHoverText = 0;       // v57: プレビュー側で算出したホバーのテキスト種別
+    private bool pvHoverValid;         // v57: マウスがプレビュー領域内にある
+    private int listHoverPart = -1;    // v57: 左ペインの行ホバーで算出した部品
+    private int listHoverText = 0;     // v57: 左ペインの行ホバー（テキスト行のとき 1/2）
     private string profileName = "";   // v52: プロファイル保存名の入力欄
     private List<string> profilePaths; // v52: プロファイル一覧のキャッシュ（null=未取得）
 
@@ -320,6 +336,7 @@ public class UiSettingsWindow : EditorWindow
     private void OnEnable()
     {
         titleContent = new GUIContent("UI調整");
+        wantsMouseMove = true; // v57: ホバー強調をマウス移動へ即追従させる
         Undo.undoRedoPerformed += OnUndoRedoPerformed; // v52
         LoadWorking();
         LoadPreviewAssets();
@@ -483,6 +500,7 @@ public class UiSettingsWindow : EditorWindow
     {
         EditorGUILayout.BeginVertical(GUILayout.Width(180f));
         EditorGUILayout.LabelField("部品一覧", EditorStyles.boldLabel);
+        listHoverPart = -1; listHoverText = 0; // v57: 行ホバーは描画のたびに算出し直す
         scrollLeft = EditorGUILayout.BeginScrollView(scrollLeft, GUILayout.Height(Mathf.Max(120f, paneH - 24f)));
         try // v53: 内容で例外が起きても EndScrollView を必ず実行する（GUIClip 不均衡の防止）
         {
@@ -517,6 +535,18 @@ public class UiSettingsWindow : EditorWindow
             selectedText = 0;
             Repaint();
         }
+        // v57: 行にマウスが乗っていたら、プレビュー側でもその部品を強調する
+        if (Event.current != null)
+        {
+            var rowRect = GUILayoutUtility.GetLastRect();
+            if (rowRect.Contains(Event.current.mousePosition)
+                && (listHoverPart != partIndex || listHoverText != 0))
+            {
+                listHoverPart = partIndex;
+                listHoverText = 0;
+                if (Event.current.type == EventType.MouseMove) Repaint();
+            }
+        }
     }
 
     // v55: 吹き出し配下のテキスト行（名前／セリフ）。選ぶと吹き出し部品の
@@ -532,6 +562,18 @@ public class UiSettingsWindow : EditorWindow
             selectedPart = 0;
             selectedText = textKind;
             Repaint();
+        }
+        // v57: テキスト行のホバーでも、プレビュー側の対応テキストを強調する
+        if (Event.current != null)
+        {
+            var rowRect = GUILayoutUtility.GetLastRect();
+            if (rowRect.Contains(Event.current.mousePosition)
+                && (listHoverPart != 0 || listHoverText != textKind))
+            {
+                listHoverPart = 0;
+                listHoverText = textKind;
+                if (Event.current.type == EventType.MouseMove) Repaint();
+            }
         }
     }
 
@@ -1209,7 +1251,7 @@ public class UiSettingsWindow : EditorWindow
         EditorGUILayout.LabelField(statusText);
         if (compareMode)
             EditorGUILayout.LabelField("比較表示中： 灰色の破線枠＝保存済みの設定、色付きの部品＝編集中の設定");
-        EditorGUILayout.HelpBox("操作： プレビュー上の部品をクリックで選択、ドラッグで移動、隅・辺の四角（ハンドル）でサイズ変更、右ドラッグで画面をパンできます。名前・セリフの文字は直接ドラッグすると位置オフセットを調整できます。「吸着」を ON にすると、ドラッグした値がグリッド間隔に吸着します。解像度はプレビュー確認用で、設定の参照解像度は変わりません。", MessageType.None);
+        EditorGUILayout.HelpBox("操作： プレビュー上の部品をクリックで選択、ドラッグで移動、隅・辺の四角（ハンドル）でサイズ変更、右ドラッグで画面をパンできます。マウスを乗せた部品や文字は水色の枠で強調され、ステータス行にも「ホバー中」と名前が出ます（左の部品一覧の行に乗せても連動します）。名前・セリフの文字は直接ドラッグすると位置オフセットを調整できます。「吸着」を ON にすると、ドラッグした値がグリッド間隔に吸着します。解像度はプレビュー確認用で、設定の参照解像度は変わりません。", MessageType.None);
         EditorGUILayout.EndVertical();
     }
 
@@ -1243,6 +1285,7 @@ public class UiSettingsWindow : EditorWindow
 
         var parts = ComputePvParts(working, resW, resH);
         HandlePreviewMouse(area, parts, panEff, scale, sx, sy);
+        UpdateEffectiveHover(); // v57
 
         // ----- 描画（グループ内でクリップし、他ペインへはみ出さない） -----
         var border = new Color(0.30f, 0.30f, 0.30f);
@@ -1261,10 +1304,12 @@ public class UiSettingsWindow : EditorWindow
 
             foreach (var p in parts) DrawPvPart(p, labelFs, border, ink, white);
             if (compareMode) DrawSavedOverlay(resW, resH); // v52: 保存済み設定の枠を重ねる
+            DrawHoverOverlay(parts); // v57: ホバー強調（選択枠より下に描く）
             DrawSelectionOverlay(parts);
         }
         finally { GUI.EndGroup(); }
 
+        DrawHoverCursors(parts, area); // v57: カーソル表示の補助
         UpdateStatusText(parts);
     }
 
@@ -1279,6 +1324,116 @@ public class UiSettingsWindow : EditorWindow
             EditorGUI.DrawRect(new Rect(x, canvas.y, 1f, canvas.height), col);
         for (float y = canvas.y + stepY; y < canvas.yMax - 0.5f; y += stepY)
             EditorGUI.DrawRect(new Rect(canvas.x, y, canvas.width, 1f), col);
+    }
+
+    // v57: 実効ホバーの決定。ドラッグ中はドラッグ対象を維持し、それ以外は
+    // プレビュー内ホバーを優先し、プレビュー外では左ペインの行ホバーを使う。
+    private void UpdateEffectiveHover()
+    {
+        if (dragMode == DragMode.Move || dragMode == DragMode.Resize)
+        {
+            hoverPart = dragPartRef != null ? dragPartRef.partIndex : -1;
+            hoverText = 0;
+        }
+        else if (dragMode == DragMode.TextDrag)
+        {
+            hoverPart = 0;
+            hoverText = dragTextKind;
+        }
+        else if (pvHoverValid)
+        {
+            hoverPart = pvHoverPart;
+            hoverText = pvHoverText;
+        }
+        else if (listHoverPart >= 0)
+        {
+            hoverPart = listHoverPart;
+            hoverText = listHoverText;
+        }
+        else
+        {
+            hoverPart = -1;
+            hoverText = 0;
+        }
+    }
+
+    // v57: ホバー強調。選択中（オレンジの太枠）とは区別するため、明るい水色の
+    // 細枠＋薄い色重ねで示す。ロック中の部品は灰色にする。選択中と同じ対象の
+    // ときは描かない（選択枠だけが残り、どちらを編集中かはステータスでも分かる）。
+    private void DrawHoverOverlay(List<PvPart> parts)
+    {
+        if (hoverPart < 0) return;
+        if (hoverPart == selectedPart && hoverText == selectedText) return;
+        var p = FindPvPart(parts, hoverPart);
+        if (p == null) return;
+        Rect target;
+        if (hoverText != 0)
+        {
+            if (!p.hasTextRects) return;
+            target = hoverText == 1 ? p.nameRect : p.dlgRect;
+        }
+        else target = p.rect;
+        var r = LR(target);
+        if (p.locked)
+        {
+            EditorGUI.DrawRect(r, new Color(0.55f, 0.55f, 0.55f, 0.20f));
+            PvFrame(r, new Color(0.55f, 0.55f, 0.55f, 0.95f), 1.5f);
+        }
+        else
+        {
+            EditorGUI.DrawRect(r, new Color(0.35f, 0.75f, 1f, 0.16f));
+            PvFrame(r, new Color(0.35f, 0.75f, 1f, 0.95f), 1.5f);
+        }
+    }
+
+    // v57: カーソル表示の補助。ドラッグできる対象の上では移動カーソル、
+    // 選択中部品のハンドルの上ではリサイズ方向のカーソルを出す。
+    // 座標はグループ内ローカル（LR と同じ空間）からウィンドウ座標へ直す。
+    private void DrawHoverCursors(List<PvPart> parts, Rect area)
+    {
+        var sel = FindPvPart(parts, selectedPart);
+        if (sel != null && selectedText == 0 && !sel.locked)
+        {
+            foreach (var h in GetHandles(sel))
+            {
+                var c = HandleCenter(sel, h, pvPan, pvScale);
+                var hr = new Rect(area.x + c.x - 7f, area.y + c.y - 7f, 14f, 14f);
+                var cur = h.edx != 0 && h.edy != 0 ? MouseCursor.ResizeUpRight
+                    : h.edx != 0 ? MouseCursor.SplitResizeLeftRight
+                    : MouseCursor.SplitResizeUpDown;
+                EditorGUIUtility.AddCursorRect(hr, cur);
+            }
+        }
+        if (hoverPart < 0) return;
+        var p = FindPvPart(parts, hoverPart);
+        if (p == null || p.locked) return;
+        Rect target;
+        if (hoverText != 0)
+        {
+            if (!p.hasTextRects) return;
+            target = hoverText == 1 ? p.nameRect : p.dlgRect;
+        }
+        else
+        {
+            if (p.xField == null && p.yField == null && p.wField == null && p.hField == null) return;
+            target = p.rect;
+        }
+        var lr = LR(target);
+        EditorGUIUtility.AddCursorRect(
+            new Rect(area.x + lr.x, area.y + lr.y, lr.width, lr.height), MouseCursor.MoveArrow);
+    }
+
+    // v57: ホバー中の要素名（ステータス行の末尾に付ける）。選択中と同じ
+    // 対象のとき、プレビューに矩形が無い部品（共通）のときは何も付けない。
+    private string HoverStatusSuffix(List<PvPart> parts)
+    {
+        if (hoverPart < 0) return "";
+        if (hoverPart == selectedPart && hoverText == selectedText) return "";
+        var hp = FindPvPart(parts, hoverPart);
+        if (hp == null) return "";
+        string name = hoverText == 1 ? "名前テキスト（吹き出し内）"
+            : hoverText == 2 ? "セリフテキスト（吹き出し内）" : hp.name;
+        return "　ホバー中： " + name + (hp.locked ? "（ロック中）" : "");
     }
 
     private static Vector2 ClampPan(Vector2 p, Rect area, float resW, float resH, float scale)
@@ -1306,14 +1461,16 @@ public class UiSettingsWindow : EditorWindow
                 statusText = "選択中： " + (selectedText == 1 ? "名前テキスト" : "セリフテキスト") +
                     "（吹き出し内）　オフセット X " + Mathf.RoundToInt(GetFloat(s2, tfx)) +
                     " / Y " + Mathf.RoundToInt(GetFloat(s2, tfy)) + "（設計座標）"
-                    + (bp.locked ? "　※ロック中のためドラッグできません" : "　ドラッグで位置を微調整できます");
+                    + (bp.locked ? "　※ロック中のためドラッグできません" : "　ドラッグで位置を微調整できます")
+                    + HoverStatusSuffix(parts); // v57
                 return;
             }
         }
         var p = FindPvPart(parts, selectedPart);
         if (p == null)
         {
-            statusText = "共通設定には矩形がありません。左の一覧か、プレビュー上の部品クリックで選べます。";
+            statusText = "共通設定には矩形がありません。左の一覧か、プレビュー上の部品クリックで選べます。"
+                + HoverStatusSuffix(parts); // v57
             return;
         }
         var s = working;
@@ -1322,7 +1479,8 @@ public class UiSettingsWindow : EditorWindow
         string ws = p.wField != null ? Mathf.RoundToInt(GetFloat(s, p.wField)).ToString() : "画面幅";
         string hs = p.hField != null ? Mathf.RoundToInt(GetFloat(s, p.hField)).ToString() : "自動";
         statusText = "選択中： " + p.name + "　X " + xs + " / Y " + ys + " / 幅 " + ws + " / 高さ " + hs + "（設計座標）"
-            + (p.locked ? "　※ロック中のためドラッグできません" : "");
+            + (p.locked ? "　※ロック中のためドラッグできません" : "")
+            + HoverStatusSuffix(parts); // v57
     }
 
     // ---------- プレビューのマウス操作 ----------
@@ -1333,6 +1491,30 @@ public class UiSettingsWindow : EditorWindow
         if (e == null) return;
         Vector2 mouse = e.mousePosition; // ウィンドウ座標
         int cid = GUIUtility.GetControlID(FocusType.Passive);
+
+        // v57: ホバー対象の算出（全イベントで毎回行い、マウス移動へ即追従させる）。
+        // 当たり判定はドラッグ開始と同じ規則を共用する（テキスト優先→部品を手前から）。
+        {
+            Vector2 hcp = (mouse - area.position - panEff) / scale; // プレビュー解像度座標
+            int prevPart = pvHoverPart, prevText = pvHoverText;
+            bool prevValid = pvHoverValid;
+            pvHoverValid = area.Contains(mouse);
+            if (pvHoverValid)
+            {
+                int tk = HitTextKind(FindPvPart(parts, 0), hcp);
+                if (tk != 0) { pvHoverPart = 0; pvHoverText = tk; }
+                else
+                {
+                    var hp = HitPartOnly(parts, hcp);
+                    pvHoverPart = hp != null ? hp.partIndex : -1;
+                    pvHoverText = 0;
+                }
+            }
+            else { pvHoverPart = -1; pvHoverText = 0; }
+            if (e.type == EventType.MouseMove
+                && (pvHoverPart != prevPart || pvHoverText != prevText || pvHoverValid != prevValid))
+                Repaint();
+        }
 
         if (e.type == EventType.MouseDown && area.Contains(mouse))
         {
@@ -1348,29 +1530,26 @@ public class UiSettingsWindow : EditorWindow
             if (e.button != 0) return;
 
             // v55: 名前・セリフのテキストを、吹き出し本体より先に当てる。
-            // セリフは名前より後に描かれる（上に重なる）ため、先に判定する。
+            // v57: 判定はホバー判定と共用の HitTextKind を使う（規則は従来通り）。
             var bubblePv = FindPvPart(parts, 0);
-            if (bubblePv != null && bubblePv.hasTextRects)
+            int kind = HitTextKind(bubblePv, cp);
+            if (kind != 0)
             {
-                int kind = bubblePv.dlgRect.Contains(cp) ? 2 : bubblePv.nameRect.Contains(cp) ? 1 : 0;
-                if (kind != 0)
+                selectedPart = 0;
+                selectedText = kind;
+                if (!bubblePv.locked)
                 {
-                    selectedPart = 0;
-                    selectedText = kind;
-                    if (!bubblePv.locked)
-                    {
-                        dragMode = DragMode.TextDrag;
-                        dragPartRef = bubblePv;
-                        dragTextKind = kind;
-                        dragStartCp = cp;
-                        CaptureTextDragStart(kind, sx, sy);
-                        RecordUndo("テキスト位置の調整"); // v52: ドラッグ開始時に1回だけ記録する
-                        GUIUtility.hotControl = cid;
-                    }
-                    e.Use();
-                    Repaint();
-                    return;
+                    dragMode = DragMode.TextDrag;
+                    dragPartRef = bubblePv;
+                    dragTextKind = kind;
+                    dragStartCp = cp;
+                    CaptureTextDragStart(kind, sx, sy);
+                    RecordUndo("テキスト位置の調整"); // v52: ドラッグ開始時に1回だけ記録する
+                    GUIUtility.hotControl = cid;
                 }
+                e.Use();
+                Repaint();
+                return;
             }
 
             bool started = false;
@@ -1390,23 +1569,21 @@ public class UiSettingsWindow : EditorWindow
             }
             if (!started)
             {
-                // 手前の部品から当てる（描画順の逆）
-                for (int i = parts.Count - 1; i >= 0; i--)
+                // 手前の部品から当てる（描画順の逆。v57: ホバー判定と共用）
+                var hit = HitPartOnly(parts, cp);
+                if (hit != null)
                 {
-                    if (!parts[i].rect.Contains(cp)) continue;
-                    selectedPart = parts[i].partIndex;
+                    selectedPart = hit.partIndex;
                     selectedText = 0; // v55: 部品本体を選んだらテキスト選択は解除する
-                    var p = parts[i];
-                    if (!p.locked && (p.xField != null || p.yField != null))
+                    if (!hit.locked && (hit.xField != null || hit.yField != null))
                     {
                         dragMode = DragMode.Move;
-                        dragPartRef = p;
-                        dragStartCp = cp; CaptureDragStart(p, sx, sy);
+                        dragPartRef = hit;
+                        dragStartCp = cp; CaptureDragStart(hit, sx, sy);
                         RecordUndo("移動"); // v52: ドラッグ開始時に1回だけ記録する
                         GUIUtility.hotControl = cid;
                     }
                     started = true;
-                    break;
                 }
             }
             if (!started)
@@ -1442,6 +1619,26 @@ public class UiSettingsWindow : EditorWindow
             e.Use();
             Repaint();
         }
+    }
+
+    // v57: 吹き出しのテキスト当たり判定（セリフ→名前の順。セリフは名前より
+    // 後に描かれて上に重なるため先に当てる）。ドラッグ開始判定（v55）と
+    // ホバー判定で共用し、規則を二重化しない。
+    private static int HitTextKind(PvPart bubblePv, Vector2 cp)
+    {
+        if (bubblePv == null || !bubblePv.hasTextRects) return 0;
+        if (bubblePv.dlgRect.Contains(cp)) return 2;
+        if (bubblePv.nameRect.Contains(cp)) return 1;
+        return 0;
+    }
+
+    // v57: 部品本体の当たり判定（描画順の逆＝手前から）。ドラッグ開始判定と
+    // ホバー判定で共用する。
+    private static PvPart HitPartOnly(List<PvPart> parts, Vector2 cp)
+    {
+        for (int i = parts.Count - 1; i >= 0; i--)
+            if (parts[i].rect.Contains(cp)) return parts[i];
+        return null;
     }
 
     private void CaptureDragStart(PvPart p, float sx, float sy)
