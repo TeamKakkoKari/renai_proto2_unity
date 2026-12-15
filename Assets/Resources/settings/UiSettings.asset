@@ -14,9 +14,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   referenceWidth: 1280
   referenceHeight: 720
-  bubbleX: 26
-  bubbleY: 84
-  bubbleWidth: 388
+  bandHeight: 324
+  bubbleX: 16
+  bubbleY: 396
+  bubbleWidth: 928
+  bubbleHeight: 308
   bubblePadding: 16
   bubbleTopPadding: 12
   bubblePanelColorOverride: 0
@@ -35,8 +37,8 @@ MonoBehaviour:
   dialogueMinFontSize: 13
   dialogueColorOverride: 0
   dialogueTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
-  dialogueOffsetX: -4
-  dialogueOffsetY: -16
+  dialogueOffsetX: 0
+  dialogueOffsetY: 0
   nextButtonWidth: 128
   nextButtonHeight: 36
   nextButtonFontSize: 16
@@ -44,8 +46,8 @@ MonoBehaviour:
   portraitX: 450
   portraitY: 60
   portraitWidth: 380
-  portraitHeight: 652
-  portraitMaxWidth: 320
+  portraitHeight: 620
+  portraitMaxWidth: 340
   portraitLocked: 0
   topBarHeight: 60
   topBarPanelColorOverride: 0
@@ -55,46 +57,46 @@ MonoBehaviour:
   statusFontSize: 15
   topBarLocked: 0
   askPanelX: 800
-  askPanelY: 92
+  askPanelY: 448
   askPanelWidth: 464
-  askPanelHeight: 340
+  askPanelHeight: 256
   askPanelPanelColorOverride: 0
   askPanelPanelColor: {r: 0.1, g: 0.11, b: 0.18, a: 0.96}
   chipsAreaWidth: 424
-  chipsAreaHeight: 74
+  chipsAreaHeight: 64
   sentenceFontSize: 22
   speakButtonWidth: 424
-  speakButtonHeight: 54
+  speakButtonHeight: 50
   speakButtonFontSize: 24
   askPanelLocked: 0
   paletteX: 16
   paletteY: 448
-  paletteWidth: 944
+  paletteWidth: 768
   paletteHeight: 256
   palettePanelColorOverride: 0
   palettePanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
-  searchBarHeight: 56
-  searchFieldWidth: 540
+  searchBarHeight: 42
+  searchFieldWidth: 430
   searchFontSize: 22
   searchPlaceholderFontSize: 18
-  searchButtonWidth: 178
+  searchButtonWidth: 140
   searchButtonFontSize: 16
-  tabAreaY: 512
-  tabAreaWidth: 690
-  tabAreaHeight: 52
-  tabButtonHeight: 25
+  tabAreaY: 504
+  tabAreaWidth: 736
+  tabAreaHeight: 48
+  tabButtonHeight: 23
   tabFontSize: 15
-  paletteGridY: 570
-  paletteGridWidth: 912
-  paletteGridHeight: 94
-  paletteColumns: 6
+  paletteGridY: 560
+  paletteGridWidth: 736
+  paletteGridHeight: 92
+  paletteColumns: 5
   paletteRows: 3
   wordButtonFontSize: 15
   paletteLocked: 0
-  evalCardX: 976
-  evalCardY: 448
-  evalCardWidth: 288
-  evalCardHeight: 256
+  evalCardX: 960
+  evalCardY: 396
+  evalCardWidth: 304
+  evalCardHeight: 308
   evalCardPanelColorOverride: 0
   evalCardPanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
   evalTitleFontSize: 18

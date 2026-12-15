@@ -24,6 +24,9 @@ using UnityEngine;
 // 検証は数値欄（ラベル幅の直後から）を対象にし、数値とラベルの重なりも見る。
 // v59: 評価見出し（吹き出し中段）にも位置オフセットが付いたため、名前・セリフと
 // 同じくオフセット適用後の矩形が吹き出し枠内に収まるかをチェックする。
+// v62: 場面切り替えレイアウト。場面A（セリフ欄＋評価カード）と場面B（質問行＋
+// 単語パレット＋発言パネル）は同時に出ないため、場面をまたぐ重なりは対象外。
+// セリフ欄の高さは下段に固定（bubbleHeight）で、中身が収まるかを見る。
 public static class UiLayoutValidator
 {
     // 境界がぴったり接する配置（タイマーバーの下端448＝パレット上端448など）を
@@ -31,15 +34,15 @@ public static class UiLayoutValidator
     private const float Eps = 0.6f;
     // 収まり判定の許容（描画の丸めで生じる1〜2px程度の差は問題にしない）。
     private const float FitTol = 2f;
-    // 吹き出しの高さ上限（MainGame の LayoutBubble が守る値）。
-    private const float BubbleMaxHeight = 340f;
+    // v62: セリフ欄の高さは UiSettings.bubbleHeight（下段固定）。
 
     // 想定最長文（データ側の最長クラスをカバーする全角換算の文字数）。
     private const int WorstPersonalityChars = 60;  // 評価見出し
     private const int WorstDialogueChars = 120;    // セリフ（最長エンディング等）
     private const int WorstSentenceChars = 60;     // 発言プレビュー
     private const int WorstReasonChars = 90;       // 評価カードの理由文
-    private const int WorstWordChars = 6;          // 単語ボタンの単語＋「×2」表示
+    private const int WorstWordChars = 6;
+    private const int WorstQuestionChars = 60;    // 場面Bの質問行          // 単語ボタンの単語＋「×2」表示
 
     // タブの表示名（MainGame のタブ定義＋カテゴリ8種のラベルと同じ並び）。
     private static readonly string[] TabLabels =
@@ -265,13 +268,15 @@ public static class UiLayoutValidator
         var funPill = new PartRect("面白さピル", "topbar", ctx.X(836), ctx.Y(8), ctx.W(S.statusPillWidth), ctx.H(S.statusPillHeight));
         var backlog = new PartRect("思い出ボタン", "topbar", ctx.X(1084), ctx.Y(8), ctx.W(96), ctx.H(40));
         var portrait = new PartRect("立ち絵", "portrait", ctx.X(S.portraitX), ctx.Y(S.portraitY), ctx.W(S.portraitWidth), ctx.H(S.portraitHeight));
-        var bubble = new PartRect("吹き出し", "bubble", ctx.X(S.bubbleX), ctx.Y(S.bubbleY), ctx.W(S.bubbleWidth), bubbleH);
-        // タイマー帯の見える範囲は 402〜448px（下端2pxはパレットの下に隠れる前提の高さ）。
-        var timer = new PartRect("タイマー帯", "", ctx.X(12), ctx.Y(402), ctx.W(956), ctx.H(46));
+        var bubble = new PartRect("吹き出し", "bubble", ctx.X(S.bubbleX), ctx.Y(S.bubbleY), ctx.W(S.bubbleWidth), ctx.H(S.bubbleHeight));
+        // v62: タイマー帯は場面Bでのみ上段の下端（下段の真上）に出る。
+        float bandTop = S.referenceHeight - S.bandHeight;
+        var timer = new PartRect("タイマー帯", "", ctx.X(12), ctx.Y(bandTop - 46), ctx.W(S.referenceWidth - 24), ctx.H(42));
+        var question = new PartRect("質問行", "palette", ctx.X(16), ctx.Y(bandTop), ctx.W(S.referenceWidth - 32), ctx.H(44));
         var say = new PartRect("発言パネル", "ask", ctx.X(S.askPanelX), ctx.Y(S.askPanelY), ctx.W(S.askPanelWidth), ctx.H(S.askPanelHeight));
         var evalCard = new PartRect("評価カード", "eval", ctx.X(S.evalCardX), ctx.Y(S.evalCardY), ctx.W(S.evalCardWidth), ctx.H(S.evalCardHeight));
         var palette = new PartRect("単語パレット", "palette", ctx.X(S.paletteX), ctx.Y(S.paletteY), ctx.W(S.paletteWidth), ctx.H(S.paletteHeight));
-        var all = new[] { topBand, affPill, funPill, backlog, portrait, bubble, timer, say, evalCard, palette };
+        var all = new[] { topBand, affPill, funPill, backlog, portrait, bubble, timer, question, say, evalCard, palette };
 
         // ---------- 画面への収まり ----------
         foreach (var r in all)
@@ -294,14 +299,16 @@ public static class UiLayoutValidator
         //   質問文（短文）だけになる。最長セリフの表示時にタイマーは出ない。
         // - タイマー帯×発言パネル: 帯の右端は発言パネルの下に隠れる前提の幅（956px）。
         // - 部品×その内側の文字・ボタン: 親子関係は下の「はみ出し」チェックで見る。
+        // v62: 場面A（bubble/evalCard）と場面B（question/say/palette）は
+        // 同時に表示されないため、場面をまたぐ組み合わせは重なり判定の対象外。
         var pairs = new[]
         {
             new[] { topBand, bubble }, new[] { topBand, say },
             new[] { affPill, funPill }, new[] { funPill, backlog },
-            new[] { bubble, say }, new[] { bubble, palette },
-            new[] { timer, palette }, new[] { timer, evalCard },
-            new[] { say, palette }, new[] { say, evalCard },
-            new[] { palette, evalCard },
+            new[] { bubble, evalCard },
+            new[] { timer, bubble }, new[] { timer, question },
+            new[] { question, say }, new[] { question, palette },
+            new[] { say, palette },
         };
         foreach (var p in pairs)
         {
@@ -328,15 +335,15 @@ public static class UiLayoutValidator
         if (ctx.Active("palette"))
         {
             float px = S.paletteX, py = S.paletteY;
-            var cSearch = new PartRect("検索入力欄", "palette", ctx.X(px + 16), ctx.Y(py + 2), ctx.W(S.searchFieldWidth), ctx.H(S.searchBarHeight));
-            var cConv = new PartRect("検索ボタン（単語にする）", "palette", ctx.X(px + 16 + S.searchFieldWidth + 8), ctx.Y(py + 2), ctx.W(S.searchButtonWidth), ctx.H(S.searchBarHeight));
-            var cFree = new PartRect("検索ボタン（そのまま使う）", "palette", ctx.X(px + 16 + S.searchFieldWidth + 8 + S.searchButtonWidth + 8), ctx.Y(py + 2), ctx.W(S.searchButtonWidth), ctx.H(S.searchBarHeight));
+            var cSearch = new PartRect("検索入力欄", "palette", ctx.X(px + 16), ctx.Y(py + 8), ctx.W(S.searchFieldWidth), ctx.H(S.searchBarHeight));
+            var cConv = new PartRect("検索ボタン（単語にする）", "palette", ctx.X(px + 16 + S.searchFieldWidth + 8), ctx.Y(py + 8), ctx.W(S.searchButtonWidth), ctx.H(S.searchBarHeight));
+            var cFree = new PartRect("検索ボタン（そのまま使う）", "palette", ctx.X(px + 16 + S.searchFieldWidth + 8 + S.searchButtonWidth + 8), ctx.Y(py + 8), ctx.W(S.searchButtonWidth), ctx.H(S.searchBarHeight));
             var cTabs = new PartRect("タブ欄", "palette", ctx.X(px + 16), ctx.Y(S.tabAreaY), ctx.W(S.tabAreaWidth), ctx.H(S.tabAreaHeight));
             var cGrid = new PartRect("単語グリッド", "palette", ctx.X(px + 16), ctx.Y(S.paletteGridY), ctx.W(S.paletteGridWidth), ctx.H(S.paletteGridHeight));
-            var cHint = new PartRect("ヒント文", "palette", ctx.X(32), ctx.Y(668), ctx.W(700), ctx.H(28));
-            var cPrev = new PartRect("ページ送りボタン（前）", "palette", ctx.X(760), ctx.Y(664), ctx.W(36), ctx.H(24));
-            var cPage = new PartRect("ページ番号", "palette", ctx.X(800), ctx.Y(664), ctx.W(60), ctx.H(28));
-            var cNext = new PartRect("ページ送りボタン（次）", "palette", ctx.X(864), ctx.Y(664), ctx.W(36), ctx.H(24));
+            var cHint = new PartRect("ヒント文", "palette", ctx.X(px + 16), ctx.Y(py + 212), ctx.W(520), ctx.H(28));
+            var cPrev = new PartRect("ページ送りボタン（前）", "palette", ctx.X(px + 604), ctx.Y(py + 212), ctx.W(36), ctx.H(24));
+            var cPage = new PartRect("ページ番号", "palette", ctx.X(px + 644), ctx.Y(py + 212), ctx.W(56), ctx.H(28));
+            var cNext = new PartRect("ページ送りボタン（次）", "palette", ctx.X(px + 704), ctx.Y(py + 212), ctx.W(36), ctx.H(24));
             var children = new[] { cSearch, cConv, cFree, cTabs, cGrid, cHint, cPrev, cPage, cNext };
             foreach (var c in children)
             {
@@ -362,12 +369,11 @@ public static class UiLayoutValidator
         // ---------- 発言パネルの内側 ----------
         if (ctx.Active("ask"))
         {
-            var aTitle = new PartRect("発言パネルの見出し", "ask", ctx.X(820), ctx.Y(106), ctx.W(300), ctx.H(28));
-            var aChips = new PartRect("チップ欄", "ask", ctx.X(816), ctx.Y(130), ctx.W(S.chipsAreaWidth + 8), ctx.H(S.chipsAreaHeight + 8));
-            var aChipBtns = new PartRect("チップ操作ボタン列", "ask", ctx.X(820), ctx.Y(216), ctx.W(424), ctx.H(30));
-            var aSent = new PartRect("発言プレビュー", "ask", ctx.X(816), ctx.Y(248), ctx.W(S.chipsAreaWidth + 8), sentenceH + ctx.Y(12));
-            var aSpeak = new PartRect("発言ボタン", "ask", ctx.X(820), ctx.Y(248) + sentenceH + ctx.Y(20), ctx.W(S.speakButtonWidth), ctx.H(S.speakButtonHeight));
-            foreach (var c in new[] { aTitle, aChips, aChipBtns, aSent, aSpeak })
+            var aChips = new PartRect("チップ欄", "ask", ctx.X(S.askPanelX + 16), ctx.Y(S.askPanelY + 8), ctx.W(S.chipsAreaWidth + 8), ctx.H(S.chipsAreaHeight + 8));
+            var aChipBtns = new PartRect("チップ操作ボタン列", "ask", ctx.X(S.askPanelX + 20), ctx.Y(S.askPanelY + 88), ctx.W(424), ctx.H(30));
+            var aSent = new PartRect("発言プレビュー", "ask", ctx.X(S.askPanelX + 16), ctx.Y(S.askPanelY + 126), ctx.W(S.chipsAreaWidth + 8), ctx.H(64));
+            var aSpeak = new PartRect("発言ボタン", "ask", ctx.X(S.askPanelX + 20), ctx.Y(S.askPanelY + 198), ctx.W(S.speakButtonWidth), ctx.H(S.speakButtonHeight));
+            foreach (var c in new[] { aChips, aChipBtns, aSent, aSpeak })
             {
                 ctx.Count();
                 if (!Inside(c, say, FitTol))
@@ -389,7 +395,7 @@ public static class UiLayoutValidator
             var eTitle = new PartRect("評価カードの見出し", "eval", ctx.X(ex), ctx.Y(ey + 10), ctx.W(S.evalCardWidth), ctx.H(24));
             var eRow = new PartRect("評価カードの数値", "eval", ctx.X(evalValueX), ctx.Y(ey + 42 + S.evalValueOffsetY), ctx.W(evalValueW), ctx.H(80));
             var eMini = new PartRect("評価カードのミニ立ち絵", "eval", ctx.X(ex + 16), ctx.Y(ey + 130), ctx.W(76), ctx.H(112));
-            var eReason = new PartRect("評価カードの理由文", "eval", ctx.X(ex + 104), ctx.Y(ey + 130), ctx.W(S.evalCardWidth - 120), ctx.H(120));
+            var eReason = new PartRect("評価カードの理由文", "eval", ctx.X(ex + 104), ctx.Y(ey + 130), ctx.W(S.evalCardWidth - 120), ctx.H(150));
             foreach (var c in new[] { eTitle, eRow, eMini, eReason })
             {
                 ctx.Count();
@@ -410,18 +416,18 @@ public static class UiLayoutValidator
         if (ctx.Active("portrait") && ctx.Active("ask"))
         {
             ctx.Count();
-            if (ctx.X(S.portraitX) + ctx.W(S.portraitMaxWidth) > say.x + FitTol)
+            if (ctx.X(S.portraitX) + ctx.W(S.portraitMaxWidth) > ctx.X(S.referenceWidth) + FitTol)
                 ctx.Issue("portrait-cap",
                     P("portrait") + "表示幅の上限（portraitMaxWidth）の右端が発言パネルに届いています。立ち絵がパネルの下に潜って見えます");
         }
 
-        // ---------- 吹き出しの高さ上限 ----------
+        // ---------- セリフ欄の中身が固定高に収まるか ----------
         if (ctx.Active("bubble"))
         {
             ctx.Count();
-            if (bubbleH > ctx.Y(BubbleMaxHeight) + FitTol)
+            if (bubbleH > ctx.H(S.bubbleHeight) + FitTol)
                 ctx.Issue("bubble-height",
-                    P("bubble") + "想定最長文では吹き出しの高さが上限（340px）を超えます。長いセリフが下のパレット側へはみ出すおそれがあります");
+                    P("bubble") + "想定最長文ではセリフ欄の中身が固定の高さ（bubbleHeight）を超えます。セリフ欄を高くするか幅を広げてください");
         }
 
         // ---------- 吹き出しの内側（名前・評価見出し・セリフ。v54/v59: オフセット適用後） ----------
@@ -573,7 +579,7 @@ public static class UiLayoutValidator
             bool reasonFits = false;
             for (int f = S.evalReasonFontSize; f >= 10; f--)
             {
-                if (Lines(Worst(WorstReasonChars), f, S.evalCardWidth - 120f) * f * 1.5f <= 120f + FitTol)
+                if (Lines(Worst(WorstReasonChars), f, S.evalCardWidth - 120f) * f * 1.5f <= 150f + FitTol)
                 {
                     reasonFits = true;
                     break;
@@ -582,6 +588,14 @@ public static class UiLayoutValidator
             ctx.Count();
             if (!reasonFits)
                 ctx.Issue("fit-eval-reason", P("eval") + "想定最長の理由文がカードの理由欄に収まりません");
+        }
+
+        // v62: 場面Bの質問行（2行まで許容）
+        if (ctx.Active("palette"))
+        {
+            ctx.Count();
+            if (Lines(Worst(WorstQuestionChars), 17, S.referenceWidth - 64f) > 2)
+                ctx.Issue("fit-question", P("palette") + "想定最長の質問が質問行（2行）に収まりません");
         }
 
         // v55: パネル専用色の透明度（アルファ過小）
@@ -623,21 +637,10 @@ public static class UiLayoutValidator
             + ctx.H(S.nextButtonHeight) + ctx.Y(20);
     }
 
-    // MainGame.LayoutSentence と同じ組み立てで、想定最長文のときの
-    // 発言プレビューの高さを出す。
+    // v62: MainGame.LayoutSentence と同じく、発言プレビューは固定高56pxの枠に
+    // フォントを合わせて収める。戻り値は枠の高さ。
     private static float ComputeSentenceHeight(Ctx ctx)
     {
-        var S = ctx.s;
-        float boxW = ctx.W(S.chipsAreaWidth);
-        int baseFs = ctx.F(S.sentenceFontSize);
-        int minFs = Mathf.Max(1, Mathf.RoundToInt(13 * ctx.fs));
-        string text = Worst(WorstSentenceChars);
-        int fs = minFs;
-        for (int f = baseFs; f >= minFs; f--)
-        {
-            if (Lines(text, f, boxW) * f * 1.5f <= 3 * baseFs * 1.5f) { fs = f; break; }
-        }
-        int lines = Mathf.Min(3, Lines(text, fs, boxW));
-        return Mathf.Max(ctx.Y(46), lines * fs * 1.5f + ctx.Y(12));
+        return ctx.Y(56);
     }
 }

@@ -174,16 +174,16 @@ public class UiSettingsWindow : EditorWindow
         {
             tabName = "吹き出し",
             lockField = "bubbleLocked",
-            fields = new[] { "bubbleX", "bubbleY", "bubbleWidth", "bubblePadding", "bubbleTopPadding",
+            fields = new[] { "bandHeight", "bubbleX", "bubbleY", "bubbleWidth", "bubbleHeight", "bubblePadding", "bubbleTopPadding",
                 "bubblePanelColorOverride", "bubblePanelColor",
                 "nameFontSize", "nameHeight", "nameColorOverride", "nameTextColor", "nameOffsetX", "nameOffsetY",
                 "personalityFontSize", "personalityMinFontSize", "personalityOffsetX", "personalityOffsetY",
                 "dialogueFontSize", "dialogueMinFontSize", "dialogueColorOverride", "dialogueTextColor",
                 "dialogueOffsetX", "dialogueOffsetY",
                 "nextButtonWidth", "nextButtonHeight", "nextButtonFontSize" },
-            note = "余白と最小文字サイズは、実行時に文字量へ合わせて吹き出しを組み直すための値です（シーンプレビューには反映されませんが、プレビューには余白が反映されます）。吹き出しの高さはセリフ量で自動計算されるため、設定項目はありません。名前・評価見出し・セリフには、位置オフセット（自動配置への上乗せ）の細かな設定があります（名前とセリフには専用色のスイッチもあります）。",
+            note = "v62 場面切り替えレイアウト: 画面下の下段（bandHeight）が場面A（セリフ欄＋評価カード）と場面B（質問行＋パレット＋発言パネル）で入れ替わり、使わない側は完全に消えます。プレビューは両場面を重ねて描くため、部品同士が重なって見えますが実行時は同時に出ません。セリフ欄の高さは下段に固定です。名前・評価見出し・セリフには、位置オフセット（自動配置への上乗せ）の細かな設定があります（名前とセリフには専用色のスイッチもあります）。",
         };
-        bubble.rects.Add(new RectBinding { objName = "SpeechBubble", xField = "bubbleX", yField = "bubbleY", wField = "bubbleWidth" });
+        bubble.rects.Add(new RectBinding { objName = "SpeechBubble", xField = "bubbleX", yField = "bubbleY", wField = "bubbleWidth", hField = "bubbleHeight" });
         bubble.rects.Add(new RectBinding { objName = "NameLabel", hField = "nameHeight" });
         bubble.rects.Add(new RectBinding { objName = "NextButton", wField = "nextButtonWidth", hField = "nextButtonHeight" });
         bubble.fonts.Add(new FontBinding { objName = "NameLabel", fontField = "nameFontSize" });
@@ -224,7 +224,7 @@ public class UiSettingsWindow : EditorWindow
                 "askPanelPanelColorOverride", "askPanelPanelColor",
                 "chipsAreaWidth", "chipsAreaHeight", "sentenceFontSize",
                 "speakButtonWidth", "speakButtonHeight", "speakButtonFontSize" },
-            note = "発言ボタンの縦位置は、実行時に発言プレビューの高さへ合わせて自動でずれるため、プレビューでは大きさだけを変えます。",
+            note = "v62: 発言パネルは場面Bで下段右列に固定配置されます。発言プレビューと発言ボタンの位置は固定で、文字量では動きません。",
         };
         ask.rects.Add(new RectBinding { objName = "SayPanel", xField = "askPanelX", yField = "askPanelY", wField = "askPanelWidth", hField = "askPanelHeight" });
         ask.rects.Add(new RectBinding { objName = "Chips", wField = "chipsAreaWidth", hField = "chipsAreaHeight" });
@@ -247,7 +247,7 @@ public class UiSettingsWindow : EditorWindow
             note = "タブの文字サイズ・タブボタンの高さ・単語ボタンの文字サイズ・列数/行数は、実行時に生成される部品の値です（プレビューには反映されません）。検索ボタンの位置は実行時に再計算されます。",
         };
         palette.rects.Add(new RectBinding { objName = "PalettePanel", xField = "paletteX", yField = "paletteY", wField = "paletteWidth", hField = "paletteHeight" });
-        palette.rects.Add(new RectBinding { objName = "SearchField", xField = "paletteX", yField = "paletteY", wField = "searchFieldWidth", hField = "searchBarHeight", xOffset = 16f, yOffset = 2f, skipCaptureX = true, skipCaptureY = true });
+        palette.rects.Add(new RectBinding { objName = "SearchField", xField = "paletteX", yField = "paletteY", wField = "searchFieldWidth", hField = "searchBarHeight", xOffset = 16f, yOffset = 8f, skipCaptureX = true, skipCaptureY = true });
         palette.rects.Add(new RectBinding { objName = "SearchConvertButton", wField = "searchButtonWidth", hField = "searchBarHeight" });
         palette.rects.Add(new RectBinding { objName = "SearchFreeButton", wField = "searchButtonWidth", hField = "searchBarHeight" });
         palette.rects.Add(new RectBinding { objName = "Tabs", xField = "paletteX", yField = "tabAreaY", wField = "tabAreaWidth", hField = "tabAreaHeight", xOffset = 16f, skipCaptureX = true });
@@ -295,7 +295,8 @@ public class UiSettingsWindow : EditorWindow
     private static readonly Dictionary<string, string> Labels = new Dictionary<string, string>
     {
         { "referenceWidth", "参照解像度（横）" }, { "referenceHeight", "参照解像度（縦）" },
-        { "bubbleX", "左端位置" }, { "bubbleY", "上端位置" }, { "bubbleWidth", "幅" },
+        { "bandHeight", "下段の高さ（場面切り替え）" },
+        { "bubbleX", "左端位置" }, { "bubbleY", "上端位置" }, { "bubbleWidth", "幅" }, { "bubbleHeight", "高さ（下段固定）" },
         { "bubblePadding", "左右の余白" }, { "bubbleTopPadding", "上余白" },
         { "nameFontSize", "名前の文字サイズ" }, { "nameHeight", "名前欄の高さ" },
         { "nameColorOverride", "名前の専用色を使う" }, { "nameTextColor", "名前の専用色" },
@@ -1110,37 +1111,27 @@ public class UiSettingsWindow : EditorWindow
             Mathf.Max(1, Mathf.RoundToInt(s.dialogueFontSize * fs)), dlgMin,
             boxW, 5, out dlgFs, out dlgLines);
         dlgH = Mathf.Max(44f * sy, dlgLines * dlgFs * 1.5f + 16f * sy);
-        // 実行時と同じく、吹き出し全体が上限340px（解像度換算）を超える場合は
+        // v62: 実行時と同じく、セリフ欄の固定高（bubbleHeight）を超える場合は
         // セリフのフォントを下げて見積もる
-        while (dlgFs > dlgMin && BubbleTotal(s, sy, persH, dlgH) > 340f * sy)
+        while (dlgFs > dlgMin && BubbleTotal(s, sy, persH, dlgH) > s.bubbleHeight * sy)
         {
             dlgFs--;
             dlgLines = PreviewLines(PreviewDialogueSample, dlgFs, boxW);
             dlgH = Mathf.Max(44f * sy, dlgLines * dlgFs * 1.5f + 16f * sy);
         }
-        bubbleH = BubbleTotal(s, sy, persH, dlgH);
+        bubbleH = s.bubbleHeight * sy; // v62: 下段に固定
     }
 
     private static float BubbleTotal(UiSettings s, float sy, float persH, float dlgH)
     {
         return s.bubbleTopPadding * sy + s.nameHeight * sy + 4f * sy + persH + 8f * sy
-            + dlgH + 8f * sy + s.nextButtonHeight * sy + 20f * sy;
+            + dlgH + 8f * sy + s.nextButtonHeight * sy + 12f * sy;
     }
 
-    // UiLayoutValidator.ComputeSentenceHeight と同じ組み立てで、サンプル文の
-    // ときの発言プレビューの高さを見積もる（プレビュー解像度空間）。
+    // v62: 発言プレビューは固定高56px（プレビュー解像度空間では換算値）。
     internal static float PreviewSentenceHeight(UiSettings s, float sx, float sy, float fs)
     {
-        float boxW = s.chipsAreaWidth * sx;
-        int baseFs = Mathf.Max(1, Mathf.RoundToInt(s.sentenceFontSize * fs));
-        int minFs = Mathf.Max(1, Mathf.RoundToInt(13f * fs));
-        int useFs = minFs;
-        for (int f = baseFs; f >= minFs; f--)
-        {
-            if (PreviewLines(PreviewSentenceSample, f, boxW) * f * 1.5f <= 3 * baseFs * 1.5f) { useFs = f; break; }
-        }
-        int lines = Mathf.Min(3, PreviewLines(PreviewSentenceSample, useFs, boxW));
-        return Mathf.Max(46f * sy, lines * useFs * 1.5f + 12f * sy);
+        return 56f * sy;
     }
 
     // v56: PreviewTextW と同じ見積もりだが、絵文字（サロゲートペア）を1文字分と
@@ -2013,19 +2004,18 @@ public class UiSettingsWindow : EditorWindow
         var light = new Color(0.92f, 0.93f, 0.96f);
         PvPanel(p.rect, PvPanelColor(s.askPanelPanelColorOverride, s.askPanelPanelColor, new Color(0.10f, 0.11f, 0.18f, 0.96f)), p.locked);
         PvTag(p, p.rect, "発言パネル", p.locked, false, true);
-        // チップ欄（パネル相対 +16,+38。検証の絶対座標 816,130 と等価）
-        var chips = new Rect((s.askPanelX + 16f) * pvSx, (s.askPanelY + 38f) * pvSy,
+        // チップ欄（パネル相対 +16,+8）
+        var chips = new Rect((s.askPanelX + 16f) * pvSx, (s.askPanelY + 8f) * pvSy,
             (s.chipsAreaWidth + 8f) * pvSx, (s.chipsAreaHeight + 8f) * pvSy);
         PvPanel(chips, new Color(0.17f, 0.19f, 0.30f, 0.95f), p.locked);
         PvTag(p, chips, "チップ欄", false, false, true);
-        // 発言プレビュー（パネル相対 +16,+156）と発言ボタン（+20, プレビュー下+20）
-        float sentH = PreviewSentenceHeight(s, pvSx, pvSy, pvFs);
-        var sent = new Rect((s.askPanelX + 16f) * pvSx, s.askPanelY * pvSy + 156f * pvSy,
-            (s.chipsAreaWidth + 8f) * pvSx, sentH + 12f * pvSy);
+        // 発言プレビュー（パネル相対 +16,+126、高さ64固定）と発言ボタン（+20,+198）
+        var sent = new Rect((s.askPanelX + 16f) * pvSx, (s.askPanelY + 126f) * pvSy,
+            (s.chipsAreaWidth + 8f) * pvSx, 64f * pvSy);
         PvPanel(sent, new Color(0.17f, 0.19f, 0.30f, 0.95f), p.locked);
         PvWrapText(LR(new Rect(sent.x + 8f * pvSx, sent.y + 6f * pvSy, sent.width - 16f * pvSx, sent.height - 12f * pvSy)),
             PreviewSentenceSample, Mathf.Max(8, Mathf.RoundToInt(s.sentenceFontSize * pvFs * pvScale)), light);
-        var speak = new Rect((s.askPanelX + 20f) * pvSx, sent.y + sent.height + 20f * pvSy,
+        var speak = new Rect((s.askPanelX + 20f) * pvSx, (s.askPanelY + 198f) * pvSy,
             s.speakButtonWidth * pvSx, s.speakButtonHeight * pvSy);
         PvPanel(speak, new Color(0.30f, 0.42f, 0.65f), p.locked);
         PvLabel(LR(speak), "発言する", Mathf.Max(8, Mathf.RoundToInt(s.speakButtonFontSize * pvFs * pvScale)),
@@ -2036,7 +2026,7 @@ public class UiSettingsWindow : EditorWindow
     {
         var s = working;
         PvPanel(p.rect, PvPanelColor(s.palettePanelColorOverride, s.palettePanelColor, new Color(0.98f, 0.96f, 0.90f, 0.97f)), p.locked);
-        float searchY = (s.paletteY + 2f) * pvSy;
+        float searchY = (s.paletteY + 8f) * pvSy;
         var search = new Rect((s.paletteX + 16f) * pvSx, searchY, s.searchFieldWidth * pvSx, s.searchBarHeight * pvSy);
         PvPanel(search, new Color(0.96f, 0.96f, 0.96f), p.locked);
         PvLabel(LR(search), "検索", Mathf.Max(8, Mathf.RoundToInt(s.searchFontSize * pvFs * pvScale)),

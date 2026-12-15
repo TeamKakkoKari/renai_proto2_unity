@@ -15,13 +15,19 @@ public class UiSettings : ScriptableObject
     [Tooltip("Canvas の参照解像度（縦）。設計座標の基準です")]
     public int referenceHeight = 720;
 
-    [Header("吹き出し（左上）")]
+    [Header("場面切り替え（画面下の下段）")]
+    [Tooltip("画面下の下段の高さ。場面A（セリフ欄＋評価カード）と場面B（発言UI）で同じ高さを使い、使わない側は完全に消えます")]
+    public float bandHeight = 324f;
+
+    [Header("セリフ欄（画面下・場面A）")]
     [Tooltip("吹き出しの左端位置")]
     public float bubbleX = 16f;
     [Tooltip("吹き出しの上端位置")]
-    public float bubbleY = 92f;
+    public float bubbleY = 396f;
     [Tooltip("吹き出しの幅。中の文字幅は、この幅から左右余白を引いて決まります")]
-    public float bubbleWidth = 388f;
+    public float bubbleWidth = 928f;
+    [Tooltip("セリフ欄の高さ。下段の高さに合わせて固定し、セリフ量で伸縮しません")]
+    public float bubbleHeight = 308f;
     [Tooltip("吹き出しの左右の余白")]
     public float bubblePadding = 16f;
     [Tooltip("吹き出しの上余白")]
@@ -91,9 +97,9 @@ public class UiSettings : ScriptableObject
     [Tooltip("立ち絵の表示枠の幅")]
     public float portraitWidth = 380f;
     [Tooltip("立ち絵の表示枠の高さ")]
-    public float portraitHeight = 652f;
+    public float portraitHeight = 620f;
     [Tooltip("立ち絵テクスチャの表示幅の上限（発言パネルの下に潜らないため）")]
-    public float portraitMaxWidth = 320f;
+    public float portraitMaxWidth = 340f;
     [Tooltip("ONにすると立ち絵への設定適用をやめ、シーン側の値をそのまま使います")]
     public bool portraitLocked = false;
 
@@ -114,15 +120,15 @@ public class UiSettings : ScriptableObject
     [Tooltip("ONにすると上部バーへの設定適用をやめ、シーン側の値をそのまま使います")]
     public bool topBarLocked = false;
 
-    [Header("発言パネル（右側）")]
+    [Header("発言パネル（画面下右・場面B）")]
     [Tooltip("発言パネルの左端位置")]
     public float askPanelX = 800f;
     [Tooltip("発言パネルの上端位置")]
-    public float askPanelY = 92f;
+    public float askPanelY = 448f;
     [Tooltip("発言パネルの幅")]
     public float askPanelWidth = 464f;
     [Tooltip("発言パネルの高さ")]
-    public float askPanelHeight = 340f;
+    public float askPanelHeight = 256f;
     [Tooltip("ONにすると発言パネルの背景色に専用色を使います。OFFのときは従来の生成色になります")]
     public bool askPanelPanelColorOverride = false;
     [Tooltip("発言パネルの専用色（「パネルの専用色を使う」が ON のときだけ使われます。透明度は色のアルファで調整します）")]
@@ -130,27 +136,27 @@ public class UiSettings : ScriptableObject
     [Tooltip("選択中チップ欄の幅。チップの折り返し幅もこの値で決まります")]
     public float chipsAreaWidth = 424f;
     [Tooltip("選択中チップ欄の高さ")]
-    public float chipsAreaHeight = 74f;
+    public float chipsAreaHeight = 64f;
     [Tooltip("発言プレビューの文字サイズ")]
     [Range(10, 40)]
     public int sentenceFontSize = 22;
     [Tooltip("発言ボタンの幅")]
     public float speakButtonWidth = 424f;
     [Tooltip("発言ボタンの高さ")]
-    public float speakButtonHeight = 54f;
+    public float speakButtonHeight = 50f;
     [Tooltip("発言ボタンの文字サイズ")]
     [Range(10, 40)]
     public int speakButtonFontSize = 24;
     [Tooltip("ONにすると発言パネルへの設定適用をやめ、シーン側の値をそのまま使います")]
     public bool askPanelLocked = false;
 
-    [Header("単語パレット（下部）")]
+    [Header("単語パレット（画面下左・場面B）")]
     [Tooltip("パレットの左端位置")]
     public float paletteX = 16f;
     [Tooltip("パレットの上端位置")]
     public float paletteY = 448f;
     [Tooltip("パレットの幅")]
-    public float paletteWidth = 944f;
+    public float paletteWidth = 768f;
     [Tooltip("パレットの高さ")]
     public float paletteHeight = 256f;
     [Tooltip("ONにすると単語パレットの背景色に専用色を使います。OFFのときは従来の生成色になります")]
@@ -158,9 +164,9 @@ public class UiSettings : ScriptableObject
     [Tooltip("単語パレットの専用色（「パネルの専用色を使う」が ON のときだけ使われます。透明度は色のアルファで調整します）")]
     public Color palettePanelColor = new Color(0.98f, 0.96f, 0.90f, 0.97f);
     [Tooltip("検索バーの高さ")]
-    public float searchBarHeight = 56f;
+    public float searchBarHeight = 42f;
     [Tooltip("検索入力欄の幅")]
-    public float searchFieldWidth = 540f;
+    public float searchFieldWidth = 430f;
     [Tooltip("検索入力欄の文字サイズ")]
     [Range(10, 40)]
     public int searchFontSize = 22;
@@ -168,30 +174,30 @@ public class UiSettings : ScriptableObject
     [Range(10, 30)]
     public int searchPlaceholderFontSize = 18;
     [Tooltip("検索バー右の2つのボタンの幅")]
-    public float searchButtonWidth = 178f;
+    public float searchButtonWidth = 140f;
     [Tooltip("検索バー右の2つのボタンの文字サイズ")]
     [Range(10, 30)]
     public int searchButtonFontSize = 16;
     [Tooltip("タブ欄の上端位置")]
-    public float tabAreaY = 512f;
+    public float tabAreaY = 504f;
     [Tooltip("タブ欄の幅（タブの折り返し判定にも使います）")]
-    public float tabAreaWidth = 690f;
+    public float tabAreaWidth = 736f;
     [Tooltip("タブ欄の高さ")]
-    public float tabAreaHeight = 52f;
+    public float tabAreaHeight = 48f;
     [Tooltip("タブボタンの高さ")]
-    public float tabButtonHeight = 25f;
+    public float tabButtonHeight = 23f;
     [Tooltip("タブボタンの文字サイズ")]
     [Range(10, 30)]
     public int tabFontSize = 15;
     [Tooltip("単語グリッドの上端位置")]
-    public float paletteGridY = 570f;
+    public float paletteGridY = 560f;
     [Tooltip("単語グリッドの幅")]
-    public float paletteGridWidth = 912f;
+    public float paletteGridWidth = 736f;
     [Tooltip("単語グリッドの高さ")]
-    public float paletteGridHeight = 94f;
+    public float paletteGridHeight = 92f;
     [Tooltip("1ページの列数。1ページの単語数 = 列数 × 行数で自動計算します")]
     [Range(1, 10)]
-    public int paletteColumns = 6;
+    public int paletteColumns = 5;
     [Tooltip("1ページの行数")]
     [Range(1, 6)]
     public int paletteRows = 3;
@@ -201,15 +207,15 @@ public class UiSettings : ScriptableObject
     [Tooltip("ONにするとパレットへの設定適用をやめ、シーン側の値をそのまま使います")]
     public bool paletteLocked = false;
 
-    [Header("評価カード（右下）")]
+    [Header("評価カード（画面下右・場面A）")]
     [Tooltip("評価カードの左端位置")]
-    public float evalCardX = 976f;
+    public float evalCardX = 960f;
     [Tooltip("評価カードの上端位置")]
-    public float evalCardY = 448f;
+    public float evalCardY = 396f;
     [Tooltip("評価カードの幅")]
-    public float evalCardWidth = 288f;
+    public float evalCardWidth = 304f;
     [Tooltip("評価カードの高さ")]
-    public float evalCardHeight = 256f;
+    public float evalCardHeight = 308f;
     [Tooltip("ONにすると評価カードの背景色に専用色を使います。OFFのときは従来の生成色になります")]
     public bool evalCardPanelColorOverride = false;
     [Tooltip("評価カードの専用色（「パネルの専用色を使う」が ON のときだけ使われます。透明度は色のアルファで調整します）")]
