@@ -295,7 +295,18 @@ public class MainGame : MonoBehaviour
         }
         if (characters.Count > 0)
             SelectStage(J.GetStr(characters[0], "stage_id"));
-        ShowTitle();
+        // v64: Title シーンの「ゲームスタート」から来た場合は、タイトルを
+        // 二重に表示せず、そのままマップへ進む。Main シーンを直接再生した
+        // 場合と、マップの「タイトルへ」で戻った場合はタイトルを表示する。
+        if (TitleScreen.SkipMainTitle)
+        {
+            TitleScreen.SkipMainTitle = false;
+            ShowMap();
+        }
+        else
+        {
+            ShowTitle();
+        }
     }
 
     // v48: テスト再生中の小さな表示。上部バー（y0〜60）と吹き出し（y92〜）の間の帯に置き、
@@ -2125,39 +2136,136 @@ public class MainGame : MonoBehaviour
 
     private void BuildTitleScreen()
     {
+        // v64: タイトル画面を、5人が並んだ提供画像（assets/title_bg.png、
+        // タイトル文字と「ゲームスタート」ボタンが描かれた絵）に差し替えた。
+        // Title シーン（TitleScreen.cs）と同じ絵・同じボタン位置を使うため、
+        // どちらの経路で来ても同じタイトル画面になる。アニメーションは今後追加予定。
+        // 旧タイトルの文字・ボタン（シーンに生成済みのもの）は非表示にする。
         var panel = MkPanelStretch(root, new Color(0.05f, 0.08f, 0.16f, 1f), "TitlePanel");
         titleScreen = panel.gameObject;
         var pt = panel.transform;
         var bgGo = FindOrNew(pt, "TitleBg");
         var bg = GetOrAdd<RawImage>(bgGo);
         bg.raycastTarget = false;
-        if (!preserveLayout) bg.color = new Color(0.55f, 0.55f, 0.6f, 1f);
-        SetCover(bg, LoadTex("res://assets/world_map_top.png"));
-        var dim = MkRectStretch(pt, new Color(0.03f, 0.04f, 0.1f, 0.45f), "TitleDim");
-        dim.raycastTarget = false;
-        MkLabelWide(pt, "ことばを紡ぐ恋愛シミュレーション", 52, new Color(1f, 0.97f, 0.9f), 218, 72, TextAnchor.MiddleCenter, "TitleMainLabel");
-        MkLabelWide(pt, "〜 プロトタイプ2 〜　5つの地域で、ことばを組み合わせて物語を紡ごう", 20, new Color(0.9f, 0.93f, 1f), 300, 30, TextAnchor.MiddleCenter, "TitleSubLabel");
-        var startBtn = MkButton(pt, "▶ ゲームスタート", 26, 480, 356, 320, 64, ShowMap, "TitleStartButton");
-        if (!preserveLayout)
+        var titleTex = LoadTex("res://assets/title_bg.png");
+        if (titleTex != null)
+        {
+            // シーン再利用時に旧タイトルの暗い色（0.55）が残るため、白へ戻す
+            bg.color = Color.white;
+            SetCover(bg, titleTex);
+            HideTitlePart(pt, "TitleDim");
+            HideTitlePart(pt, "TitleMainLabel");
+            HideTitlePart(pt, "TitleSubLabel");
+            HideTitlePart(pt, "TitleQuitButton");
+        }
+        else
+        {
+            // 素材が無い場合は旧タイトル表示のままにする（真っ黒にしない）
+            if (!preserveLayout) bg.color = new Color(0.55f, 0.55f, 0.6f, 1f);
+            SetCover(bg, LoadTex("res://assets/world_map_top.png"));
+            var dim = MkRectStretch(pt, new Color(0.03f, 0.04f, 0.1f, 0.45f), "TitleDim");
+            dim.raycastTarget = false;
+            MkLabelWide(pt, "ことばを紡ぐ恋愛シミュレーション", 52, new Color(1f, 0.97f, 0.9f), 218, 72, TextAnchor.MiddleCenter, "TitleMainLabel");
+            MkLabelWide(pt, "〜 プロトタイプ2 〜　5つの地域で、ことばを組み合わせて物語を紡ごう", 20, new Color(0.9f, 0.93f, 1f), 300, 30, TextAnchor.MiddleCenter, "TitleSubLabel");
+            MkButton(pt, "おわる", 16, 560, 436, 160, 40, () => Application.Quit(), "TitleQuitButton");
+        }
+
+        // 描かれた「ゲームスタート」に重ねる透明ボタン。
+        // 位置は TitleScreen.cs の実測割合（横745〜1305/2048、縦1018〜1112/1152）を
+        // 設計座標1280x720へ換算したもの。シーンの旧配置に左右されないよう直接確定する。
+        var startBtn = MkButton(pt, titleTex != null ? "" : "▶ ゲームスタート", 26, 465.6f, 636.3f, 350f, 58.8f, ShowMap, "TitleStartButton");
+        if (titleTex != null)
         {
             var srt = startBtn.GetComponent<RectTransform>();
-            srt.anchorMin = new Vector2(0.5f, 1); srt.anchorMax = new Vector2(0.5f, 1);
-            srt.pivot = new Vector2(0.5f, 1); srt.anchoredPosition = new Vector2(0, -356);
+            srt.anchorMin = new Vector2(0f, 1f);
+            srt.anchorMax = new Vector2(0f, 1f);
+            srt.pivot = new Vector2(0f, 1f);
+            srt.anchoredPosition = new Vector2(465.6f, -636.3f);
+            srt.sizeDelta = new Vector2(350f, 58.8f);
+            var simg = startBtn.GetComponent<Image>();
+            if (simg != null)
+            {
+                simg.sprite = null;
+                simg.color = new Color(1f, 1f, 1f, 0f);
+                simg.raycastTarget = true;
+            }
+            var scap = startBtn.GetComponentInChildren<Text>();
+            if (scap != null) scap.text = "";
+            startBtn.transition = Selectable.Transition.None;
+            AddTitleStartHoverFrame(startBtn);
         }
-        var quitBtn = MkButton(pt, "おわる", 16, 560, 436, 160, 40, () => Application.Quit(), "TitleQuitButton");
-        if (!preserveLayout)
+        else if (!preserveLayout)
         {
-            var qrt = quitBtn.GetComponent<RectTransform>();
-            qrt.anchorMin = new Vector2(0.5f, 1); qrt.anchorMax = new Vector2(0.5f, 1);
-            qrt.pivot = new Vector2(0.5f, 1); qrt.anchoredPosition = new Vector2(0, -436);
+            var srt = startBtn.GetComponent<RectTransform>();
+            srt.anchorMin = new Vector2(0.5f, 1);
+            srt.anchorMax = new Vector2(0.5f, 1);
+            srt.pivot = new Vector2(0.5f, 1);
+            srt.anchoredPosition = new Vector2(0, -356);
+            srt.sizeDelta = new Vector2(320f, 64f);
         }
+
         // v27: 版数ラベルは、シーン再利用時に MkLabel がテキストを設定しないため、
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v62 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v62 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v64 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v64 (Unity版)";
         versionLabel.fontSize = 13;
+    }
+
+    // v64: シーンに生成済みの旧タイトル部品があれば非表示にする
+    private void HideTitlePart(Transform parent, string objName)
+    {
+        var found = FindNamed(parent, objName);
+        if (found != null) found.gameObject.SetActive(false);
+    }
+
+    // v64: 透明なスタートボタンに、マウスを乗せたときだけ光る枠を表示する
+    // （TitleScreen.cs のホバー枠と同じ見た目）
+    private void AddTitleStartHoverFrame(Button startBtn)
+    {
+        var frameGo = FindOrNew(startBtn.transform, "TitleStartHoverFrame");
+        var frameRect = GetOrAdd<RectTransform>(frameGo);
+        frameRect.anchorMin = Vector2.zero;
+        frameRect.anchorMax = Vector2.one;
+        frameRect.offsetMin = new Vector2(-6f, -6f);
+        frameRect.offsetMax = new Vector2(6f, 6f);
+        var frameColor = new Color(1f, 0.85f, 0.45f, 0.9f);
+        AddTitleFrameEdge(frameRect, "EdgeTop", new Vector2(0f, 1f), new Vector2(1f, 1f),
+            new Vector2(0f, -4f), Vector2.zero, frameColor);
+        AddTitleFrameEdge(frameRect, "EdgeBottom", Vector2.zero, new Vector2(1f, 0f),
+            Vector2.zero, new Vector2(0f, 4f), frameColor);
+        AddTitleFrameEdge(frameRect, "EdgeLeft", Vector2.zero, new Vector2(0f, 1f),
+            Vector2.zero, new Vector2(4f, 0f), frameColor);
+        AddTitleFrameEdge(frameRect, "EdgeRight", new Vector2(1f, 0f), Vector2.one,
+            new Vector2(-4f, 0f), Vector2.zero, frameColor);
+        frameGo.SetActive(false);
+
+        var trigger = GetOrAdd<EventTrigger>(startBtn.gameObject);
+        trigger.triggers.Clear();
+        var enter = new EventTrigger.Entry();
+        enter.eventID = EventTriggerType.PointerEnter;
+        enter.callback.AddListener(delegate { frameGo.SetActive(true); });
+        trigger.triggers.Add(enter);
+        var exit = new EventTrigger.Entry();
+        exit.eventID = EventTriggerType.PointerExit;
+        exit.callback.AddListener(delegate { frameGo.SetActive(false); });
+        trigger.triggers.Add(exit);
+    }
+
+    private void AddTitleFrameEdge(RectTransform parent, string objName, Vector2 anchorMin, Vector2 anchorMax,
+        Vector2 offsetMin, Vector2 offsetMax, Color color)
+    {
+        var edgeGo = FindOrNew(parent, objName);
+        var image = GetOrAdd<Image>(edgeGo);
+        image.sprite = null;
+        image.color = color;
+        image.raycastTarget = false;
+        var rect = edgeGo.GetComponent<RectTransform>();
+        rect.anchorMin = anchorMin;
+        rect.anchorMax = anchorMax;
+        rect.offsetMin = offsetMin;
+        rect.offsetMax = offsetMax;
     }
 
     private string StageDesc(Dictionary<string, object> s, Dictionary<string, object> ch)
