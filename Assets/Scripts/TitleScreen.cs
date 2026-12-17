@@ -11,6 +11,11 @@ using UnityEngine.SceneManagement;
 // 既存の Main.unity には手を入れない（タイトルは独立シーン）。
 public class TitleScreen : MonoBehaviour
 {
+    // v64: このタイトル画面の「ゲームスタート」から Main へ進んだことを
+    // MainGame へ伝える印。Main 側のタイトルを二重に表示せず、
+    // そのままマップへ進むために使う（MainGame が読んだら false に戻す）。
+    public static bool SkipMainTitle;
+
     // 背景画像の寸法（title_bg.png = 2048x1152）
     private const float ImageWidth = 2048f;
     private const float ImageHeight = 1152f;
@@ -190,6 +195,7 @@ public class TitleScreen : MonoBehaviour
     {
         if (started) return;
         started = true;
+        SkipMainTitle = true; // v64: Main 側のタイトルは経由しない
         SceneManager.LoadScene("Main");
     }
 

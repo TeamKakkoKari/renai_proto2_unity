@@ -1,24 +1,34 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// タイトル画面だけにBGMを流す部品（v63）。
+// タイトル画面だけにBGMを流す部品（v63で追加、v64で本編側タイトルにも対応）。
 //
-// ■ 曲の入れ方・変え方・消し方
-//   ・曲ファイル（mp3 / ogg / wav）を Assets/Resources/audio/title_bgm.mp3
-//     という名前で置くと、タイトル画面で自動でループ再生されます。
-//   ・曲を変えたいときは、そのファイルを同名で差し替えるだけです。
-//   ・曲を消したいときは、そのファイルを削除するだけです
+// ■ BGMの管理場所
+//   ・曲ファイル: Assets/Resources/audio/title_bgm.mp3
+//     Projectウィンドウでこのファイルを選ぶと、Inspectorで試聴や
+//     読み込み方式（Load Type など）を確認・変更できます。
+//   ・再生の管理: このファイル（Assets/Scripts/TitleBgmPlayer.cs）の
+//     先頭の設定欄（Enabled / Volume / フェード秒数）。
+//   ・シーンのHierarchyには置いていません。再生中に自動で用意されるため、
+//     Play中にHierarchyへ現れる「TitleBgmPlayer」を選ぶと、Inspectorで
+//     AudioSource（再生中かどうか・音量）を確認できます。
+//
+// ■ 曲の変え方・消し方
+//   ・曲を変えたいときは、曲ファイルを同名で差し替えるだけです
+//     （.ogg / .wav でも可）。
+//   ・曲を消したいときは、曲ファイルを削除するだけです
 //     （ファイルが無い間は無音で、ゲームは今まで通り動きます）。
 //   ・BGM機能そのものを無くしたいときは、このファイル
 //     （TitleBgmPlayer.cs と .cs.meta）を削除するだけです。
-//     Title.unity / TitleScreen.cs / MainGame.cs には一切手を入れていないため、
-//     削除すれば元の状態に完全に戻ります。
+//     他のコードはこの部品に依存していないため、削除すれば完全に戻ります。
 //   ・一時的に止めたいだけなら、下の Enabled を false にしてください。
 //
 // ■ 動き
-//   ・Title シーンに入ったときだけ再生を始め、フェードインします。
-//   ・Title 以外のシーン（Main など）へ移ったらフェードアウトして消えます。
-//     本編では鳴りません。
+//   ・タイトル画面が出ている間だけ再生します。対象は2つです。
+//       1. Title シーン（起動直後のタイトル画面）
+//       2. Main シーン内のタイトル画面（TitlePanel が表示中）
+//   ・マップや本編へ進むとフェードアウトして止まり、タイトルへ戻ると
+//     続きからフェードインして再開します。
 //   ・シーン側にオブジェクトを置く必要はありません（起動時に自動で用意します）。
 public class TitleBgmPlayer : MonoBehaviour
 {
@@ -35,106 +45,83 @@ public class TitleBgmPlayer : MonoBehaviour
     private const float FadeOutSeconds = 0.8f;
     // =============================================
 
-    private static TitleBgmPlayer instance;
-    private static bool warnedMissingClip;
-
     private AudioSource source;
-    private float targetVolume;
-    private float fadeSeconds = FadeInSeconds;
-    private bool fadingOut;
+    private GameObject mainTitlePanel;
+    private float checkTimer;
+    private bool shouldPlay;
 
     // 起動直後（最初のシーンが読み込まれた後）に一度だけ呼ばれる。
-    // 以後はシーン遷移のたびに OnSceneLoaded で判定する。
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()
     {
-        SceneManager.sceneLoaded -= OnSceneLoaded;
-        SceneManager.sceneLoaded += OnSceneLoaded;
-        if (SceneManager.GetActiveScene().name == "Title")
-        {
-            EnsurePlaying();
-        }
-    }
-
-    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
-    {
-        if (scene.name == "Title")
-        {
-            EnsurePlaying();
-        }
-        else if (instance != null)
-        {
-            // タイトル以外へ移ったら、フェードアウトしてから消える
-            instance.BeginFadeOut();
-        }
-    }
-
-    private static void EnsurePlaying()
-    {
         if (!Enabled) return;
-        if (instance != null)
-        {
-            // 既に鳴っている（フェードアウト中なら戻す）
-            instance.BeginFadeIn();
-            return;
-        }
+        if (FindObjectOfType<TitleBgmPlayer>() != null) return;
 
         var clip = Resources.Load<AudioClip>(ResourcePath);
         if (clip == null)
         {
             // 曲ファイルがまだ無い間は無音のまま（エラーにはしない）
-            if (!warnedMissingClip)
-            {
-                warnedMissingClip = true;
-                Debug.LogWarning("TitleBgmPlayer: Assets/Resources/" + ResourcePath +
-                    ".mp3（.ogg / .wav でも可）が無いため、タイトルBGMは無音です。" +
-                    "曲ファイルをその名前で置くと自動で鳴ります。");
-            }
+            Debug.LogWarning("TitleBgmPlayer: Assets/Resources/" + ResourcePath +
+                ".mp3（.ogg / .wav でも可）が無いため、タイトルBGMは無音です。" +
+                "曲ファイルをその名前で置くと自動で鳴ります。");
             return;
         }
 
         var go = new GameObject("TitleBgmPlayer");
-        // Main へ移る瞬間にブツ切りにならないよう、フェードアウトが終わるまで残す。
-        // フェードアウト完了後に自分で消えるので、本編で鳴り続けることはない。
+        // シーンが切り替わっても残り、タイトル画面の表示状態を見張る。
+        // 鳴るのはタイトル画面が出ている間だけなので、本編では鳴り続けない。
         DontDestroyOnLoad(go);
-        instance = go.AddComponent<TitleBgmPlayer>();
-        instance.source = go.AddComponent<AudioSource>();
-        instance.source.clip = clip;
-        instance.source.loop = true;
-        instance.source.playOnAwake = false;
-        instance.source.spatialBlend = 0f; // 2D再生（位置に左右されない）
-        instance.source.volume = 0f;
-        instance.BeginFadeIn();
-        instance.source.Play();
-    }
-
-    private void BeginFadeIn()
-    {
-        fadingOut = false;
-        targetVolume = Volume;
-        fadeSeconds = FadeInSeconds;
-    }
-
-    private void BeginFadeOut()
-    {
-        fadingOut = true;
-        targetVolume = 0f;
-        fadeSeconds = FadeOutSeconds;
+        var player = go.AddComponent<TitleBgmPlayer>();
+        player.source = go.AddComponent<AudioSource>();
+        player.source.clip = clip;
+        player.source.loop = true;
+        player.source.playOnAwake = false;
+        player.source.spatialBlend = 0f; // 2D再生（位置に左右されない）
+        player.source.volume = 0f;
     }
 
     private void Update()
     {
         if (source == null) return;
-        float step = (fadeSeconds > 0f ? Volume / fadeSeconds : Volume) * Time.unscaledDeltaTime;
-        source.volume = Mathf.MoveTowards(source.volume, targetVolume, step);
-        if (fadingOut && source.volume <= 0.001f)
+
+        // タイトル画面が出ているかを少し間隔を空けて確認する
+        checkTimer -= Time.unscaledDeltaTime;
+        if (checkTimer <= 0f)
         {
-            Destroy(gameObject);
+            checkTimer = 0.2f;
+            shouldPlay = IsTitleVisible();
+        }
+
+        float target = shouldPlay ? Volume : 0f;
+        float fadeSeconds = shouldPlay ? FadeInSeconds : FadeOutSeconds;
+        float step = (fadeSeconds > 0f ? Volume / fadeSeconds : Volume) * Time.unscaledDeltaTime;
+        source.volume = Mathf.MoveTowards(source.volume, target, step);
+
+        if (shouldPlay && !source.isPlaying)
+        {
+            // 初回は頭から、タイトルへ戻ったときは止めた続きから再開する
+            source.UnPause();
+            if (!source.isPlaying) source.Play();
+        }
+        else if (!shouldPlay && source.isPlaying && source.volume <= 0.001f)
+        {
+            source.Pause();
         }
     }
 
-    private void OnDestroy()
+    // Title シーン、または Main シーン内のタイトル画面（TitlePanel）が
+    // 表示されているときに true。
+    private bool IsTitleVisible()
     {
-        if (instance == this) instance = null;
+        if (SceneManager.GetActiveScene().name == "Title") return true;
+        if (mainTitlePanel == null)
+        {
+            // GameObject.Find は表示中のものしか見つけないため、
+            // 見つかること自体が「タイトル表示中」の判定になる。
+            // 一度見つけたら参照を保持し、表示・非表示を直接見る。
+            mainTitlePanel = GameObject.Find("TitlePanel");
+            if (mainTitlePanel == null) return false;
+        }
+        return mainTitlePanel.activeInHierarchy;
     }
 }
