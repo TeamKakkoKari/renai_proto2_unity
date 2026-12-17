@@ -149,6 +149,13 @@ public class MainGame : MonoBehaviour
     private Image timerFill;
     private Text sentenceLabel;
     private Image bubblePanel;
+    // 会話集中モード（ローカル試行ブランチ ui-conversation-focus）:
+    // 単語機能を一旦非表示にし、キャラクターを大きく左手前・少し斜めに置き、
+    // 心の声バブルと枠なしセリフで、クリック送りだけで進行する状態。
+    // GitHub へは未反映（ローカルのみ）。false に戻すと従来表示に戻る。
+    private static readonly bool ConversationFocus = true;
+    private RawImage focusGradient;
+    private RawImage focusThoughtBubble;
     private Image sentenceBgImg;
     private Image sayPanelImg;
     private RectTransform chipsGroup;
@@ -271,6 +278,7 @@ public class MainGame : MonoBehaviour
         LoadData();
         LoadAffection();
         BuildUi();
+        if (ConversationFocus) BuildFocusChrome();
         ApplyBandLayout(); // v62: 下段の部品を設定値どおりに強制配置（シーン生成済みUIの旧配置を上書き）
         BuildTestPlayBadge();
         if (testPlayMode && testState != null)
@@ -994,6 +1002,7 @@ public class MainGame : MonoBehaviour
 
     private void LayoutBubble()
     {
+        if (ConversationFocus) { LayoutFocusText(); return; }
         if (bubblePanel == null || nameLabel == null || personalityLabel == null || dialogueLabel == null) return;
         currentPart = UiPart.Bubble; // v43
         if (nameLabel.transform.parent != bubblePanel.transform) nameLabel.transform.SetParent(bubblePanel.transform, false);
@@ -1669,10 +1678,184 @@ public class MainGame : MonoBehaviour
     // 使わない側は完全に消す。タイマーは場面Bでのみ出す。
     private void LayoutFrame(bool ask, bool animate)
     {
+        if (ConversationFocus)
+        {
+            if (bubblePanel != null) bubblePanel.gameObject.SetActive(false);
+            if (evalCardImg != null) evalCardImg.gameObject.SetActive(false);
+            if (askGroup != null) askGroup.SetActive(false);
+            SetTimerVisible(false);
+            return;
+        }
         if (bubblePanel != null) bubblePanel.gameObject.SetActive(!ask);
         if (evalCardImg != null) evalCardImg.gameObject.SetActive(!ask);
         if (askGroup != null) askGroup.SetActive(ask);
         SetTimerVisible(ask);
+    }
+
+    // ---------- 会話集中モード（ローカル試行） ----------
+    // 上部バーの帯・タイトル・好感度／面白さピルを消し、マップ／思い出だけを
+    // 隅に小さく残す。下部グラデーションと心の声バブル（雲形）を生成する。
+    private void BuildFocusChrome()
+    {
+        string[] hideNames = { "TopBand", "GameTitleLabel", "AffectionPill", "FunPill" };
+        foreach (var n in hideNames)
+        {
+            var t = FindNamed(root, n);
+            if (t != null) t.gameObject.SetActive(false);
+        }
+        string[] cornerButtons = { "MapButton", "BacklogButton" };
+        foreach (var n in cornerButtons)
+        {
+            var t = FindNamed(root, n);
+            if (t == null) continue;
+            var img = t.GetComponent<Image>();
+            if (img != null) img.color = new Color(0f, 0f, 0f, 0f);
+            var lab = t.GetComponentInChildren<Text>();
+            if (lab != null)
+            {
+                lab.color = Color.white;
+                AddOutline(lab, new Color(0.08f, 0.10f, 0.08f, 0.9f), 1.5f);
+            }
+        }
+        var gradGo = FindOrNew(root, "FocusGradient");
+        focusGradient = GetOrAdd<RawImage>(gradGo);
+        focusGradient.texture = MakeGradientTexture();
+        focusGradient.raycastTarget = false;
+        SetRectForce(focusGradient.rectTransform, 0, 500, 1280, 220);
+        var bubGo = FindOrNew(root, "FocusThoughtBubble");
+        focusThoughtBubble = GetOrAdd<RawImage>(bubGo);
+        focusThoughtBubble.texture = MakeThoughtTexture();
+        focusThoughtBubble.raycastTarget = false;
+        SetRectForce(focusThoughtBubble.rectTransform, 734, 42, 460, 170);
+        focusThoughtBubble.gameObject.SetActive(false);
+    }
+
+    // 枠なしセリフ（画面下・太字・縁取り）と心の声バブルの配置。
+    // LayoutBubble の集中モード版。吹き出しパネル・単語UI・評価カード・
+    // タイマー・つぎへボタンは出さない（進行は全面クリック／Enter／Space）。
+    private void LayoutFocusText()
+    {
+        if (nameLabel == null || dialogueLabel == null || personalityLabel == null) return;
+        if (nameLabel.transform.parent != root) nameLabel.transform.SetParent(root, false);
+        if (dialogueLabel.transform.parent != root) dialogueLabel.transform.SetParent(root, false);
+        if (personalityLabel.transform.parent != root) personalityLabel.transform.SetParent(root, false);
+        if (bubblePanel != null) bubblePanel.gameObject.SetActive(false);
+        if (nextButton != null) nextButton.gameObject.SetActive(false);
+        if (askGroup != null) askGroup.SetActive(false);
+        if (evalCardImg != null) evalCardImg.gameObject.SetActive(false);
+        SetTimerVisible(false);
+        if (focusGradient != null) focusGradient.transform.SetAsLastSibling();
+        if (focusThoughtBubble != null) focusThoughtBubble.transform.SetAsLastSibling();
+        personalityLabel.transform.SetAsLastSibling();
+        nameLabel.transform.SetAsLastSibling();
+        dialogueLabel.transform.SetAsLastSibling();
+        // マップ・タイトル・リザルト・思い出（バックログ）の上には出さない
+        bool showFocus = screen == "game" && (backlogPanel == null || !backlogPanel.activeSelf);
+        if (focusGradient != null) focusGradient.gameObject.SetActive(showFocus);
+        dialogueLabel.gameObject.SetActive(showFocus);
+        // セリフ: 幅1152・32px基準・最大3行。行数に応じて下端から積む。
+        string dlg = string.IsNullOrEmpty(fullText) ? (dialogueLabel.text ?? "") : fullText;
+        string wrapped;
+        int fs, lines;
+        FitWrapped(dlg, 32, 22, 1152f, 3, out wrapped, out fs, out lines);
+        fullText = wrapped;
+        float dlgH = lines * fs * 1.5f;
+        float dlgY = 720f - 24f - dlgH;
+        dialogueLabel.resizeTextForBestFit = false;
+        dialogueLabel.fontSize = fs;
+        dialogueLabel.color = Color.white;
+        dialogueLabel.alignment = TextAnchor.UpperLeft;
+        dialogueLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
+        dialogueLabel.verticalOverflow = VerticalWrapMode.Overflow;
+        AddOutline(dialogueLabel, new Color(0.06f, 0.09f, 0.07f, 0.95f), 2f);
+        SetRectForce(dialogueLabel.rectTransform, 64, dlgY, 1152, dlgH);
+        // 名前: セリフのすぐ上。空のとき（ナレーション）は出さない。
+        // 集中モードでは種族表記を外し、名前だけにする（モックFの形）。
+        int racePos = nameLabel.text.IndexOf(" (");
+        if (racePos > 0) nameLabel.text = nameLabel.text.Substring(0, racePos);
+        bool hasName = !string.IsNullOrEmpty(nameLabel.text);
+        nameLabel.gameObject.SetActive(hasName && showFocus);
+        if (hasName)
+        {
+            nameLabel.resizeTextForBestFit = false;
+            nameLabel.fontSize = 24;
+            nameLabel.color = new Color(0.75f, 0.94f, 0.75f);
+            nameLabel.alignment = TextAnchor.UpperLeft;
+            AddOutline(nameLabel, new Color(0.06f, 0.11f, 0.07f, 0.95f), 1.5f);
+            SetRectForce(nameLabel.rectTransform, 64, dlgY - 40f, 800, 34);
+        }
+        // 心の声: personalityLabel の文字を雲形バブルの中に出す。
+        bool hasThought = !string.IsNullOrEmpty(personalityLabel.text);
+        if (focusThoughtBubble != null) focusThoughtBubble.gameObject.SetActive(hasThought && showFocus);
+        personalityLabel.gameObject.SetActive(hasThought && showFocus);
+        if (hasThought)
+        {
+            personalityLabel.resizeTextForBestFit = false;
+            personalityLabel.fontSize = 21;
+            personalityLabel.color = new Color(0.24f, 0.20f, 0.16f);
+            personalityLabel.alignment = TextAnchor.MiddleCenter;
+            personalityLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
+            personalityLabel.verticalOverflow = VerticalWrapMode.Overflow;
+            SetRectForce(personalityLabel.rectTransform, 852, 80, 308, 92);
+        }
+    }
+
+    // 下部グラデーション（枠の代わりに文字を読みやすくする薄い暗幕）
+    private Texture2D MakeGradientTexture()
+    {
+        var tex = new Texture2D(1, 220);
+        var cols = new Color[220];
+        for (int j = 0; j < 220; j++)
+        {
+            // テクスチャは下原点。j=0 が画面下端で最も濃く、上へ向けて透明になる。
+            float t = 1f - j / 219f;
+            cols[j] = new Color(0.03f, 0.05f, 0.04f, 0.47f * Mathf.Pow(t, 1.6f));
+        }
+        tex.SetPixels(cols);
+        tex.Apply();
+        return tex;
+    }
+
+    // 心の声バブル（雲形＋頭へ向かう小さい丸）をコードで描く。
+    // 画像ファイルを持たないため、試行ブランチの変更はこのファイルだけで完結する。
+    private Texture2D MakeThoughtTexture()
+    {
+        int w = 460, h = 170;
+        var tex = new Texture2D(w, h);
+        var cols = new Color[w * h];
+        // 雲本体（中心・半径はモックFの配置に合わせた画面座標→テクスチャ座標）
+        float cx = 272f, cy = 84f, rx = 188f, ry = 68f;
+        for (int j = 0; j < h; j++)
+        {
+            float sy = (h - 1 - j); // 画面座標（上原点）に直す
+            for (int i = 0; i < w; i++)
+            {
+                float sx = i;
+                bool inside = ThoughtInside(sx, sy, cx, cy, rx, ry, 1f);
+                bool edge = !inside && ThoughtInside(sx, sy, cx, cy, rx, ry, 1.045f);
+                if (inside) cols[j * w + i] = new Color(1f, 0.99f, 0.97f, 0.95f);
+                else if (edge) cols[j * w + i] = new Color(0.27f, 0.24f, 0.20f, 1f);
+                else cols[j * w + i] = new Color(0f, 0f, 0f, 0f);
+            }
+        }
+        tex.SetPixels(cols);
+        tex.Apply();
+        return tex;
+    }
+
+    private bool ThoughtInside(float x, float y, float cx, float cy, float rx, float ry, float grow)
+    {
+        float dx = x - cx, dy = y - cy;
+        float a = Mathf.Atan2(dy / ry, dx / rx);
+        float wob = 1f + 0.07f * Mathf.Sin(a * 9f) + 0.04f * Mathf.Sin(a * 5f + 1.3f);
+        float ex = dx / (rx * wob * grow), ey = dy / (ry * wob * grow);
+        if (ex * ex + ey * ey <= 1f) return true;
+        // しっぽの小さい丸（頭の方向＝左下）
+        float t1x = x - 60f, t1y = y - 94f;
+        if (t1x * t1x + t1y * t1y <= 13f * 13f * grow * grow) return true;
+        float t2x = x - 28f, t2y = y - 70f;
+        if (t2x * t2x + t2y * t2y <= 8f * 8f * grow * grow) return true;
+        return false;
     }
 
     // v62: 下段の部品を設定値どおりの位置へ強制配置する。シーンに生成済みの
@@ -1680,6 +1863,22 @@ public class MainGame : MonoBehaviour
     // ようにするため。ロック中の部品はシーン側の値を尊重して触らない。
     private void ApplyBandLayout()
     {
+        if (ConversationFocus)
+        {
+            // 立ち絵: 左手前に大きく、少し斜め（時計回り4度）。モックFの配置。
+            if (portraitBox != null)
+            {
+                portraitBox.anchorMin = new Vector2(0.5f, 1);
+                portraitBox.anchorMax = new Vector2(0.5f, 1);
+                portraitBox.pivot = new Vector2(0.5f, 1);
+                portraitBox.anchoredPosition = new Vector2(-140f, -10f);
+                portraitBox.sizeDelta = new Vector2(1110f, 1480f);
+            }
+            if (portraitImg != null)
+                portraitImg.rectTransform.localEulerAngles = new Vector3(0f, 0f, -4f);
+            LayoutBubble();
+            return;
+        }
         float bandTop = S.referenceHeight - S.bandHeight;
         // 立ち絵: 中央アンカーのまま、枠の高さを下段の裏まで伸ばして大きく見せる
         currentPart = UiPart.Portrait;
@@ -1793,6 +1992,7 @@ public class MainGame : MonoBehaviour
     private void ToggleBacklog()
     {
         backlogPanel.SetActive(!backlogPanel.activeSelf);
+        if (ConversationFocus) LayoutBubble(); // 思い出の上では集中モードの文字を隠す
     }
 
     private void LogLine(string speaker, string text)
@@ -2039,6 +2239,7 @@ public class MainGame : MonoBehaviour
         titleScreen.SetActive(true);
         mapScreen.SetActive(false);
         if (resultScreen != null) resultScreen.SetActive(false);
+        if (ConversationFocus) LayoutBubble();
     }
 
     private void ShowMap()
@@ -2047,6 +2248,7 @@ public class MainGame : MonoBehaviour
         titleScreen.SetActive(false);
         mapScreen.SetActive(true);
         if (resultScreen != null) resultScreen.SetActive(false);
+        if (ConversationFocus) LayoutBubble();
     }
 
     private void EnterStage(string stageId)
@@ -2096,9 +2298,24 @@ public class MainGame : MonoBehaviour
         if (evalMini != null) evalMini.texture = tex;
         if (tex == null) return;
         // v23: 幅上限で発言パネルの下に潜らないように。高さ上限は portraitHeight
-        float scale = Mathf.Min(S.portraitMaxWidth / tex.width, S.portraitHeight / tex.height); // v43: UiSettings
+        float scale;
+        if (ConversationFocus)
+        {
+            // 全身絵は高さ1480で大きく。バストアップの表情絵（横長寄り）は
+            // 同じ高さにすると顔が巨大化して見切れるため、高さ880に抑える。
+            float targetH = (float)tex.width / tex.height <= 0.55f ? 1480f : 880f;
+            scale = Mathf.Min(1110f / tex.width, targetH / tex.height);
+        }
+        else
+        {
+            scale = Mathf.Min(S.portraitMaxWidth / tex.width, S.portraitHeight / tex.height); // v43: UiSettings
+        }
         portraitImg.rectTransform.sizeDelta = new Vector2(tex.width * scale, tex.height * scale);
-        portraitImg.rectTransform.anchoredPosition = Vector2.zero;
+        // 集中モードでは画像の上端を画面上部（y=10）に合わせる。
+        // 枠（高さ1480）の中心基準で、上へずらす量を計算する。
+        portraitImg.rectTransform.anchoredPosition = ConversationFocus
+            ? new Vector2(0f, 740f - tex.height * scale / 2f)
+            : Vector2.zero;
         portraitImg.rectTransform.localScale = Vector3.one;
     }
 
@@ -2353,6 +2570,7 @@ public class MainGame : MonoBehaviour
         }
         else if (btype == "ending")
         {
+            if (ConversationFocus) personalityLabel.text = "";
             SetSpeaker(false);
             SetExpression(EndingExpression());
             ShowDialogue(EndingText(), "");
@@ -2364,6 +2582,7 @@ public class MainGame : MonoBehaviour
         }
         else
         {
+            if (ConversationFocus) personalityLabel.text = "";
             SetSpeaker(false);
             ShowDialogue(J.GetStr(beat, "text"), "");
         }
@@ -2390,6 +2609,21 @@ public class MainGame : MonoBehaviour
     // フェーズの beats を使い切ったときの判定と遷移
     private void PhaseEnd()
     {
+        if (ConversationFocus)
+        {
+            // 発言による好感度・信頼度・フラグの変化がないため、章の判定は行わず
+            // 次の章へ進む。最終章のあとは結婚エンディング（通常版）へ。
+            string fcid = J.GetStr(currentChar, "id");
+            var fphases = J.GetList(J.GetDict(stories, fcid), "phases");
+            string fnext = J.GetStr(currentPhase, "next");
+            if (fnext != "")
+            {
+                var fnp = PhaseById(fphases, fnext);
+                if (fnp.Count > 0) { SaveAffection(); StartPhase(fnp); return; }
+            }
+            FinishRoute("marriage");
+            return;
+        }
         string cid = J.GetStr(currentChar, "id");
         // 好感度が下限まで下がっていたら、章の判定より先に別れ（攻略失敗）で区切る。
         // マイナスのまま章をループし続けて先に進めなくなる状態を防ぐため。
@@ -2493,6 +2727,7 @@ public class MainGame : MonoBehaviour
         SetFittedText(resultBodyLabel, string.Join("\n", lines), 17, 12);
         resultScreen.SetActive(true);
         screen = "result";
+        if (ConversationFocus) LayoutBubble(); // リザルトではセリフと心の声を隠す
     }
 
     private Dictionary<string, object> QuestionByIndex(int idx)
@@ -2614,6 +2849,18 @@ public class MainGame : MonoBehaviour
     // ---------- 質問フェーズ ----------
     private void EnterAsk(Dictionary<string, object> q)
     {
+        if (ConversationFocus)
+        {
+            // 単語機能が非表示の間は、質問もセリフとして表示し、
+            // クリック（またはEnter/Space）で次の場面へ進む。評価は行わない。
+            phase = "story";
+            activeQuestion = q;
+            SetSpeaker(true);
+            personalityLabel.text = "（どう答えるかな…）"; // 心の声（仮文。本データは未整備）
+            ShowDialogue("「" + J.GetStr(q, "text") + "」", J.GetStr(currentChar, "name"));
+            if (nextButton != null) nextButton.gameObject.SetActive(false);
+            return;
+        }
         phase = "ask";
         bool turned = false;
         if (pendingTurn)

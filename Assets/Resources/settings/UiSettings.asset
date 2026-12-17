@@ -15,9 +15,9 @@ MonoBehaviour:
   referenceWidth: 1280
   referenceHeight: 720
   bandHeight: 324
-  bubbleX: 16
-  bubbleY: 396
-  bubbleWidth: 928
+  bubbleX: 26
+  bubbleY: 394
+  bubbleWidth: 1246
   bubbleHeight: 308
   bubblePadding: 16
   bubbleTopPadding: 12
@@ -27,8 +27,8 @@ MonoBehaviour:
   nameHeight: 40
   nameColorOverride: 0
   nameTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
-  nameOffsetX: 1
-  nameOffsetY: 0
+  nameOffsetX: 8
+  nameOffsetY: 12
   personalityFontSize: 13
   personalityMinFontSize: 10
   personalityOffsetX: 0
@@ -37,8 +37,8 @@ MonoBehaviour:
   dialogueMinFontSize: 13
   dialogueColorOverride: 0
   dialogueTextColor: {r: 0.22, g: 0.18, b: 0.14, a: 1}
-  dialogueOffsetX: 0
-  dialogueOffsetY: 0
+  dialogueOffsetX: 10
+  dialogueOffsetY: 17
   nextButtonWidth: 128
   nextButtonHeight: 36
   nextButtonFontSize: 16
@@ -70,9 +70,9 @@ MonoBehaviour:
   speakButtonFontSize: 24
   askPanelLocked: 0
   paletteX: 16
-  paletteY: 448
-  paletteWidth: 768
-  paletteHeight: 256
+  paletteY: 386
+  paletteWidth: 1246
+  paletteHeight: 318
   palettePanelColorOverride: 0
   palettePanelColor: {r: 0.98, g: 0.96, b: 0.9, a: 0.97}
   searchBarHeight: 42
