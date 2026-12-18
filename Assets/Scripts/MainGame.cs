@@ -172,6 +172,7 @@ public class MainGame : MonoBehaviour
     private Coroutine portraitAnim;
     private Sprite roundedSprite;
     private Sprite buttonSprite;
+    private Sprite circleSprite;
     private Dictionary<string, Texture2D> texCache = new Dictionary<string, Texture2D>();
 
     private static readonly Dictionary<string, float[]> ZonePos = new Dictionary<string, float[]>
@@ -555,6 +556,35 @@ public class MainGame : MonoBehaviour
         tex.Apply();
         buttonSprite = Sprite.Create(tex, new Rect(0, 0, s, s), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(r, r, r, r));
         return buttonSprite;
+    }
+
+    // v70: 小さい円形部品用のスプライト。RoundedSprite は角半径26px・ボーダー26pxで、
+    // 高さ52px以下の部品では Sliced 描画が潰れて消えてしまう（v25のボタンと同じ問題）。
+    // マップのメダリオン・花びら・レース・顔マスクがこれで見えなくなっていたため、
+    // ボーダーなしの円スプライトを Simple 描画で使う。
+    private Sprite CircleSprite()
+    {
+        if (circleSprite != null) return circleSprite;
+        int size = 128;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        var px = new Color32[size * size];
+        float center = (size - 1) / 2f;
+        float radius = size / 2f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - center, dy = y - center;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01(radius - d);
+                px[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply();
+        circleSprite = Sprite.Create(tex, new Rect(0, 0, size, size),
+            new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+        return circleSprite;
     }
 
     private RectTransform SetRect(RectTransform rt, float x, float y, float w, float h)
@@ -2014,8 +2044,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v69 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v69 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v70 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v70 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -2374,8 +2404,8 @@ public class MainGame : MonoBehaviour
         var go = FindOrNew(parent, objName);
         go.SetActive(true);
         var img = GetOrAdd<Image>(go);
-        img.sprite = rounded ? RoundedSprite() : null;
-        img.type = Image.Type.Sliced;
+        img.sprite = rounded ? CircleSprite() : null;
+        img.type = Image.Type.Simple;
         img.color = color;
         img.raycastTarget = false;
         SetRect(img.rectTransform, cx - w / 2f, cy - h / 2f, w, h);
@@ -2638,8 +2668,8 @@ public class MainGame : MonoBehaviour
                 var maskGo = FindOrNew(plate.transform, "ZoneFaceMask_" + sid);
                 maskGo.SetActive(true);
                 var maskImg = GetOrAdd<Image>(maskGo);
-                maskImg.sprite = RoundedSprite();
-                maskImg.type = Image.Type.Sliced;
+                maskImg.sprite = CircleSprite();
+                maskImg.type = Image.Type.Simple;
                 maskImg.color = Color.white;
                 maskImg.raycastTarget = false;
                 var mask = GetOrAdd<Mask>(maskGo);
