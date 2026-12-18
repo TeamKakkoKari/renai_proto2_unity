@@ -44,6 +44,116 @@
   "comment": "単語を追加するには、このファイルに1行足すだけです。tagsは評価用（キャラの好きな話題と照合）。categoryは下のcategoriesのidと一致させてください。",
   "words": [
     {
+      "category": "emotion",
+      "tags": [
+        "positive",
+        "greeting"
+      ],
+      "text": "こんにちは",
+      "reading": "こんにちは"
+    },
+    {
+      "category": "emotion",
+      "tags": [
+        "positive",
+        "greeting"
+      ],
+      "text": "おはよう",
+      "reading": "おはよう"
+    },
+    {
+      "category": "emotion",
+      "tags": [
+        "positive",
+        "greeting"
+      ],
+      "text": "こんばんは",
+      "reading": "こんばんは"
+    },
+    {
+      "category": "emotion",
+      "tags": [
+        "positive",
+        "gratitude"
+      ],
+      "text": "ありがとう",
+      "reading": "ありがとう"
+    },
+    {
+      "category": "emotion",
+      "tags": [
+        "apology"
+      ],
+      "text": "ごめんなさい",
+      "reading": "ごめんなさい"
+    },
+    {
+      "category": "emotion",
+      "tags": [
+        "apology"
+      ],
+      "text": "ごめん",
+      "reading": "ごめん"
+    },
+    {
+      "category": "emotion",
+      "tags": [
+        "greeting"
+      ],
+      "text": "さようなら",
+      "reading": "さようなら"
+    },
+    {
+      "category": "emotion",
+      "tags": [
+        "positive",
+        "greeting"
+      ],
+      "text": "はじめまして",
+      "reading": "はじめまして"
+    },
+    {
+      "category": "emotion",
+      "tags": [
+        "positive",
+        "greeting"
+      ],
+      "text": "よろしく",
+      "reading": "よろしく"
+    },
+    {
+      "category": "action",
+      "tags": [
+        "request"
+      ],
+      "text": "お願い",
+      "reading": "お願い"
+    },
+    {
+      "category": "affirm",
+      "tags": [
+        "positive"
+      ],
+      "text": "うん",
+      "reading": "うん"
+    },
+    {
+      "category": "target",
+      "tags": [
+        "person"
+      ],
+      "text": "名前",
+      "reading": "名前"
+    },
+    {
+      "category": "target",
+      "tags": [
+        "time"
+      ],
+      "text": "昨日",
+      "reading": "昨日"
+    },
+    {
       "category": "affirm",
       "tags": [
         "positive"

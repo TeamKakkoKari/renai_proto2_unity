@@ -177,6 +177,8 @@ public class MainGame : MonoBehaviour
     private string pendingReactionThought = "";
     private string focusTypeBuffer = ""; // 自分の言葉の入力中テキスト
     private Text focusHintLabel;
+    private Image focusHerShadow;    // 彼女のセリフの薄い黒影
+    private Image focusPlayerShadow; // プレイヤーのセリフの薄い黒影
     private static readonly string[] FocusParticles = { "は", "が", "を", "に", "も", "" };
     private Image sentenceBgImg;
     private Image sayPanelImg;
@@ -1811,6 +1813,8 @@ public class MainGame : MonoBehaviour
             64, 600, 980, 44, TextAnchor.UpperLeft, "FocusPlayerLine");
         AddOutline(focusPlayerLine, new Color(0.06f, 0.09f, 0.13f, 0.95f), 2f);
         // preserveLayout 時は MkLabel の配置が省略されるため、強制配置する
+        focusHerShadow = MkShadowPanel("FocusHerShadow");
+        focusPlayerShadow = MkShadowPanel("FocusPlayerShadow");
         focusHintLabel = MkLabel(root, "右クリック／Backspaceで消す　キーボードで自分の言葉も入力できます", 17,
             new Color(0.92f, 0.95f, 0.97f, 0.85f), 64, 656, 760, 24, TextAnchor.UpperLeft, "FocusHint");
         focusHintLabel.fontStyle = FontStyle.Bold;
@@ -1908,6 +1912,15 @@ public class MainGame : MonoBehaviour
         dialogueLabel.verticalOverflow = VerticalWrapMode.Overflow;
         AddOutline(dialogueLabel, new Color(0.06f, 0.09f, 0.07f, 0.95f), 2f);
         SetRectForce(dialogueLabel.rectTransform, 64, dlgY, dlgW, dlgH);
+        if (focusHerShadow != null)
+        {
+            bool showHer = showFocus && phase != "player_spoke";
+            focusHerShadow.gameObject.SetActive(showHer);
+            SetRectForce(focusHerShadow.rectTransform, 44, dlgY - 48, dlgW + 40, dlgH + 72);
+            focusHerShadow.transform.SetSiblingIndex(dialogueLabel.transform.GetSiblingIndex());
+            nameLabel.transform.SetAsLastSibling();
+            dialogueLabel.transform.SetAsLastSibling();
+        }
         // 名前: セリフのすぐ上。空のとき（ナレーション）は出さない。
         // 集中モードでは種族表記を外し、名前だけにする（モックFの形）。
         int racePos = nameLabel.text.IndexOf(" (");
@@ -1939,6 +1952,19 @@ public class MainGame : MonoBehaviour
             SetRectForce(personalityLabel.rectTransform, 852, 80, 308, 92);
         }
         RefreshFocusAskUi(showFocus);
+    }
+
+    // セリフの後ろに敷く、薄い黒の影（枠の代わり）。
+    private Image MkShadowPanel(string objName)
+    {
+        var go = FindOrNew(root, objName);
+        var img = GetOrAdd<Image>(go);
+        img.sprite = RoundedSprite();
+        img.type = Image.Type.Sliced;
+        img.color = new Color(0f, 0f, 0f, 0.26f);
+        img.raycastTarget = false;
+        go.SetActive(false);
+        return img;
     }
 
     // ボタンのキャプションを全面に広げる（preserveLayout 時の配置省略対策）。
@@ -1975,6 +2001,14 @@ public class MainGame : MonoBehaviour
         {
             focusSpeakButton.gameObject.SetActive(ask);
         if (focusHintLabel != null) focusHintLabel.gameObject.SetActive(ask);
+        if (focusPlayerShadow != null)
+        {
+            focusPlayerShadow.gameObject.SetActive(ask || phase == "player_spoke");
+            SetRectForce(focusPlayerShadow.rectTransform, 44, 480, 1012, 216);
+            if (focusPlayerName != null) focusPlayerName.transform.SetAsLastSibling();
+            if (focusPlayerLine != null) focusPlayerLine.transform.SetAsLastSibling();
+            if (focusHintLabel != null) focusHintLabel.transform.SetAsLastSibling();
+        }
             if (ask) focusSpeakButton.transform.SetAsLastSibling();
         }
         for (int i = 0; i < focusWordButtons.Count; i++)
@@ -2088,6 +2122,7 @@ public class MainGame : MonoBehaviour
         {
             SaveAffection();
             personalityLabel.text = "（" + buf + "…？　新しい言葉、覚えた）";
+            SetExpression("default");
             LayoutBubble();
         }
         RefreshFocusPlayerLine();
