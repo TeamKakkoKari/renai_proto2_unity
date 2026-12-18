@@ -1953,7 +1953,8 @@ public class MainGame : MonoBehaviour
         if (phase == "player_spoke") dlgY = 720f - 24f - dlgH;
         dialogueLabel.resizeTextForBestFit = false;
         dialogueLabel.fontSize = fs;
-        dialogueLabel.color = Color.white;
+        // 質問中は彼女のセリフを少し薄くし、プレイヤーの発言と混ざって見えないようにする
+        dialogueLabel.color = askMode ? new Color(1f, 1f, 1f, 0.55f) : Color.white;
         dialogueLabel.alignment = TextAnchor.UpperLeft;
         dialogueLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
         dialogueLabel.verticalOverflow = VerticalWrapMode.Overflow;
