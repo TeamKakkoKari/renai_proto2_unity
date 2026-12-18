@@ -203,6 +203,7 @@ public class MainGame : MonoBehaviour
     private Coroutine portraitAnim;
     private Sprite roundedSprite;
     private Sprite buttonSprite;
+    private Sprite circleSprite;
     private Dictionary<string, Texture2D> texCache = new Dictionary<string, Texture2D>();
 
     private static readonly Dictionary<string, float[]> ZonePos = new Dictionary<string, float[]>
@@ -623,6 +624,35 @@ public class MainGame : MonoBehaviour
         return buttonSprite;
     }
 
+    // v70: 小さい円形部品用のスプライト。RoundedSprite は角半径26px・ボーダー26pxで、
+    // 高さ52px以下の部品では Sliced 描画が潰れて消えてしまう（v25のボタンと同じ問題）。
+    // マップのメダリオン・花びら・レース・顔マスクがこれで見えなくなっていたため、
+    // ボーダーなしの円スプライトを Simple 描画で使う。
+    private Sprite CircleSprite()
+    {
+        if (circleSprite != null) return circleSprite;
+        int size = 128;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        var px = new Color32[size * size];
+        float center = (size - 1) / 2f;
+        float radius = size / 2f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - center, dy = y - center;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01(radius - d);
+                px[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply();
+        circleSprite = Sprite.Create(tex, new Rect(0, 0, size, size),
+            new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+        return circleSprite;
+    }
+
     private RectTransform SetRect(RectTransform rt, float x, float y, float w, float h)
     {
         if (preserveLayout || CurrentPartLocked) return rt; // v43: ロック中の部品はシーン側の値を尊重
@@ -992,14 +1022,15 @@ public class MainGame : MonoBehaviour
     // オフセットはその位置への上乗せ。
     private float EvalValueX(string labelText)
     {
-        return 16f + TextWidthPxGlyphs(labelText + "　", S.evalFontSize) + S.evalValueOffsetX;
+        // v71: ラベルを右へ寄せた分、数値も一緒に右へずらす。
+        return 28f + TextWidthPxGlyphs(labelText + "　", S.evalFontSize) + S.evalValueOffsetX;
     }
 
     // v56: 評価カードの数値欄の幅。カードの右余白（16px）まで。オフセットで
     // 右へ寄せた分だけ狭くなる。極端に狭くなっても 40px は残す。
     private float EvalValueWidth(string labelText)
     {
-        return Mathf.Max(40f, S.evalCardWidth - 32f - TextWidthPxGlyphs(labelText + "　", S.evalFontSize) - S.evalValueOffsetX);
+        return Mathf.Max(40f, S.evalCardWidth - 44f - TextWidthPxGlyphs(labelText + "　", S.evalFontSize) - S.evalValueOffsetX);
     }
 
     // v56: 評価カードの数値欄の配置。SetRectForce と同じくロック中はシーン側を
@@ -1052,8 +1083,10 @@ public class MainGame : MonoBehaviour
     private void MkEvalRow(Transform ct, string labelText, float rowY, string labelName, string valueName, out Text value)
     {
         var rowColor = new Color(0.30f, 0.22f, 0.18f);
-        var label = MkLabel(ct, labelText, S.evalFontSize, rowColor, 16, rowY, S.evalCardWidth - 32f, 24, TextAnchor.UpperLeft, labelName);
+        var label = MkLabel(ct, labelText, S.evalFontSize, rowColor, 28, rowY, S.evalCardWidth - 44f, 24, TextAnchor.UpperLeft, labelName);
         label.text = labelText;
+        // v71: ラベルがカード左端に張り付いて見切れていたため右へ寄せ、位置を確定させる。
+        SetRectForce(label.rectTransform, 28, rowY, S.evalCardWidth - 44f, 24);
         value = MkLabel(ct, "―", S.evalFontSize, EvalValueColor(rowColor), EvalValueX(labelText), rowY + S.evalValueOffsetY, EvalValueWidth(labelText), 24, TextAnchor.UpperLeft, valueName);
         value.text = "―";
         // v58: 数値は「変更前 → 現在（増減）」で長くなったため、折り返しで
@@ -1086,8 +1119,9 @@ public class MainGame : MonoBehaviour
         // 吹き出し本体の位置もここで確定する（シーンの値が違っていても、文字とずれないように）。
         // v27: SetRectForce で、preserveLayout に関わらず必ず適用する。
         SetRectForce(bubblePanel.rectTransform, S.bubbleX, S.bubbleY, S.bubbleWidth, bubblePanel.rectTransform.sizeDelta.y);
-        float boxW = S.bubbleWidth - 2f * S.bubblePadding;
-        float padX = S.bubblePadding, padTop = S.bubbleTopPadding; // v29: 上余白も広げる
+        // v71: 文字が枠の左端・上端に張り付いて見切れていたため、内側へ少し寄せる。
+        float boxW = S.bubbleWidth - 2f * S.bubblePadding - 8f;
+        float padX = S.bubblePadding + 8f, padTop = S.bubbleTopPadding + 6f; // v29: 上余白も広げる
         float y = padTop; // 吹き出し内座標（上端からの距離）
         nameLabel.resizeTextForBestFit = false;
         if (!S.bubbleLocked) nameLabel.fontSize = S.nameFontSize; // v43: ロック時はシーン側の文字サイズを尊重
@@ -1509,7 +1543,7 @@ public class MainGame : MonoBehaviour
         var tbRt = topBand.rectTransform;
         tbRt.anchorMin = new Vector2(0, 1); tbRt.anchorMax = new Vector2(1, 1);
         tbRt.offsetMin = new Vector2(0, -S.topBarHeight); tbRt.offsetMax = Vector2.zero;
-        MkButton(top, "🗺 マップ", 16, 16, 8, 120, 40, ShowMap, "MapButton");
+        AttachHoverPop(MkButton(top, "🗺 マップ", 16, 16, 8, 120, 40, ShowMap, "MapButton"), 1.045f, 1.025f);
         var titleLbl = MkLabel(top, "ことばを紡ぐ恋愛シミュレーション", 18, new Color(1, 1, 1, 1f), 148, 14, 420, 26, TextAnchor.UpperLeft, "GameTitleLabel");
         titleLbl.raycastTarget = false;
         AddOutline(titleLbl, new Color(0, 0, 0, 0.55f), 1.5f);
@@ -1533,7 +1567,7 @@ public class MainGame : MonoBehaviour
         var funFill = MkRect(funPill.transform, new Color(1f, 0.75f, 0.3f), 10, 30, S.statusPillWidth - 20f, 6, "FunBarFill");
         funFill.raycastTarget = false;
         funFillRt = funFill.rectTransform;
-        MkButtonA(top, "📖 思い出", 15, 1084, 8, 96, 40, ToggleBacklog, 1, 1, "BacklogButton");
+        AttachHoverPop(MkButtonA(top, "📖 思い出", 15, 1084, 8, 96, 40, ToggleBacklog, 1, 1, "BacklogButton"), 1.045f, 1.025f);
         currentPart = UiPart.None; // v43
 
         BuildTimerBar();
@@ -1572,8 +1606,10 @@ public class MainGame : MonoBehaviour
         card.raycastTarget = false;
         evalCardImg = card; // v62: 場面A/Bの表示切替用
         var ct = card.transform;
-        var title = MkLabel(ct, "✨ 今回の評価 ✨", S.evalTitleFontSize, new Color(0.35f, 0.28f, 0.15f), 0, 10, S.evalCardWidth, 24, TextAnchor.MiddleCenter, "EvalTitle");
+        var title = MkLabel(ct, "✨ 今回の評価 ✨", S.evalTitleFontSize, new Color(0.35f, 0.28f, 0.15f), 12, 14, S.evalCardWidth - 24f, 28, TextAnchor.MiddleCenter, "EvalTitle");
         title.raycastTarget = false;
+        // v71: 見出しがカード上端に張り付いて見づらかったため少し下げ、位置を確定させる。
+        SetRectForce(title.rectTransform, 12, 14, S.evalCardWidth - 24f, 28);
         MkEvalRow(ct, "♥ 好感度", 42, "EvalAffLabel", "EvalAffValue", out evalAffValue); // v56: ラベルと数値を分離
         MkEvalRow(ct, "😊 面白さ", 70, "EvalFunLabel", "EvalFunValue", out evalFunValue);
         MkEvalRow(ct, "🤝 信頼度", 98, "EvalTrustLabel", "EvalTrustValue", out evalTrustValue);
@@ -1616,6 +1652,7 @@ public class MainGame : MonoBehaviour
         dialogueLabel.resizeTextForBestFit = false;
         AddShadowFx(dialogueLabel, new Color(0, 0, 0, 0.15f), 1f);
         nextButton = MkButton(pt, "つぎへ ▼", S.nextButtonFontSize, S.bubbleX + S.bubbleWidth - S.bubblePadding - S.nextButtonWidth, S.bubbleY + S.bubbleHeight - 12 - S.nextButtonHeight, S.nextButtonWidth, S.nextButtonHeight, OnNext, "NextButton");
+        AttachHoverPop(nextButton, 1.06f, 1.03f, 0.2f); // v69: 主ボタンは中くらい
         DedupeButton("NextButton", nextButton); // v42: 2個目の「つぎへ」を残さない
 
         // v62: 場面Bの発言UI（下段全体）。上端に質問を1行残し、下は
@@ -1628,7 +1665,10 @@ public class MainGame : MonoBehaviour
         var qPanel = MkPanel(at, PanelCol(S.bubblePanelColorOverride, S.bubblePanelColor, S.bubbleLocked, new Color(0.98f, 0.96f, 0.90f, 0.97f)), 16, bandTop, S.referenceWidth - 32, 44, "QuestionPanel");
         qPanel.raycastTarget = false;
         questionPanelImg = qPanel;
-        questionLabel = MkLabel(at, "", 17, S.textColor, 32, bandTop + 6, S.referenceWidth - 64, 34, TextAnchor.UpperLeft, "QuestionLabel");
+        questionLabel = MkLabel(at, "", 17, S.textColor, 40, bandTop + 11, S.referenceWidth - 80, 28, TextAnchor.UpperLeft, "QuestionLabel");
+        // v71: 文字が枠の上端・左端に張り付いて見切れていたため、少し下・右へ寄せて
+        // シーン再利用時も位置を確定させる（枠自体は変えない）。
+        SetRectForce(questionLabel.rectTransform, 40, bandTop + 11, S.referenceWidth - 80, 28);
         questionLabel.resizeTextForBestFit = false;
         questionLabel.raycastTarget = false;
         // 旧「あなたの発言」見出しは場面Bでは質問行が代わりになるため消す
@@ -1648,7 +1688,7 @@ public class MainGame : MonoBehaviour
         chipButtons[2] = MkButtonA(at, "削除", 15, S.askPanelX + 108, S.askPanelY + 88, 64, 30, DeleteChip, 1, 1, "ChipDeleteButton");
         chipButtons[3] = MkButtonA(at, "↩ 一つ戻す", 14, S.askPanelX + 176, S.askPanelY + 88, 118, 30, UndoLast, 1, 1, "ChipUndoButton");
         chipButtons[4] = MkButtonA(at, "全解除", 15, S.askPanelX + 298, S.askPanelY + 88, 146, 30, ClearSelected, 1, 1, "ChipClearButton");
-        foreach (var cb in chipButtons) LightButton(cb);
+        foreach (var cb in chipButtons) { LightButton(cb); AttachHoverPop(cb, 1.03f, 1.015f, 0.15f); } // v69: 密集ボタンはごく弱
         var sentenceBg = MkRectA(at, new Color(1, 1, 1, 0.08f), S.askPanelX + 16, S.askPanelY + 126, S.chipsAreaWidth + 8f, 64, 1, 1, "SentenceBg");
         sentenceBgImg = sentenceBg;
         sentenceBg.raycastTarget = false;
@@ -1657,6 +1697,7 @@ public class MainGame : MonoBehaviour
         AddOutline(sentenceLabel, new Color(0, 0, 0, 0.5f), 1f);
         speakButton = MkButtonA(at, "✨ 発言する ▶", S.speakButtonFontSize, S.askPanelX + 20, S.askPanelY + 198, S.speakButtonWidth, S.speakButtonHeight, () => DoSpeak(false), 1, 1, "SpeakButton");
         speakButton.GetComponent<Image>().color = new Color(0.20f, 0.42f, 0.24f); // v25: 色だけはシーンでも上書きする（白文字のコントラストのため。位置・大きさは変えない）
+        AttachHoverPop(speakButton, 1.06f, 1.03f, 0.2f); // v69: 主ボタンは中くらい
         currentPart = UiPart.Palette; // v43
         var palPanel = MkPanelA(at, PanelCol(S.palettePanelColorOverride, S.palettePanelColor, S.paletteLocked, new Color(0.98f, 0.96f, 0.90f, 0.97f)), S.paletteX, S.paletteY, S.paletteWidth, S.paletteHeight, 0, 0, "PalettePanel"); // v55: パネル専用色
         palPanel.raycastTarget = false;
@@ -1671,11 +1712,13 @@ public class MainGame : MonoBehaviour
         // パレットのページ送り（ヒント文と重ならない右側）
         pagePrevButton = MkButtonA(at, "◀", 14, S.paletteX + 604, S.paletteY + 212, 36, 24, () => ChangePalettePage(-1), 0, 0, "PalettePrevButton");
         LightButton(pagePrevButton);
+        AttachHoverPop(pagePrevButton, 1.03f, 1.015f, 0.15f);
         palettePageLabel = MkLabelA(at, "1 / 1", 14, new Color(0.32f, 0.28f, 0.22f), S.paletteX + 644, S.paletteY + 212, 56, 28, 0, 0, TextAnchor.MiddleCenter, "PalettePageLabel");
         palettePageLabel.color = new Color(0.32f, 0.28f, 0.22f); // v25: シーン再利用時も色を直す
         palettePageLabel.raycastTarget = false;
         pageNextButton = MkButtonA(at, "▶", 14, S.paletteX + 704, S.paletteY + 212, 36, 24, () => ChangePalettePage(1), 0, 0, "PaletteNextButton");
         LightButton(pageNextButton);
+        AttachHoverPop(pageNextButton, 1.03f, 1.015f, 0.15f);
         askGroup.SetActive(false);
         currentPart = UiPart.None; // v43
     }
@@ -1707,10 +1750,12 @@ public class MainGame : MonoBehaviour
         LightButton(convB);
         searchConvertButton = convB; // v62: 強制配置用
         SetRectForce(convB.GetComponent<RectTransform>(), x + w + 8, y, S.searchButtonWidth, h);
+        AttachHoverPop(convB, 1.04f, 1.02f); // v69: 選択肢は中弱
         var freeB = MkButtonA(parent, "そのまま使う", S.searchButtonFontSize, x + w + 8 + S.searchButtonWidth + 8, y, S.searchButtonWidth, h, () => AddFreeWord(), 0, 0, "SearchFreeButton");
         LightButton(freeB);
         searchFreeButton = freeB; // v62: 強制配置用
         SetRectForce(freeB.GetComponent<RectTransform>(), x + w + 8 + S.searchButtonWidth + 8, y, S.searchButtonWidth, h);
+        AttachHoverPop(freeB, 1.04f, 1.02f);
     }
 
     // 打った文字を語彙の単語列に変換して、発言のチップとして追加する。
@@ -2343,7 +2388,7 @@ public class MainGame : MonoBehaviour
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
         scroll.viewport = vrt;
         scroll.content = backlogContent;
-        MkButtonA(pt, "閉じる", 15, 16, 664, 120, 40, ToggleBacklog, 0, 0, "BacklogCloseButton");
+        AttachHoverPop(MkButtonA(pt, "閉じる", 15, 16, 664, 120, 40, ToggleBacklog, 0, 0, "BacklogCloseButton"), 1.045f, 1.025f);
         backlogPanel.SetActive(false);
     }
 
@@ -2393,8 +2438,8 @@ public class MainGame : MonoBehaviour
         var card = MkPanel(pt, new Color(0.10f, 0.12f, 0.20f, 0.97f), 340, 100, 600, 520, "ResultCard");
         resultTitleLabel = MkLabel(card.transform, "", 28, new Color(1f, 0.97f, 0.9f), 40, 28, 520, 44, TextAnchor.MiddleCenter, "ResultTitleLabel");
         resultBodyLabel = MkLabel(card.transform, "", 17, new Color(0.95f, 0.96f, 1f), 40, 92, 520, 330, TextAnchor.UpperLeft, "ResultBodyLabel");
-        MkButton(card.transform, "🗺 マップに戻る", 18, 60, 444, 200, 48, () => { resultScreen.SetActive(false); ShowMap(); }, "ResultToMapButton");
-        MkButton(card.transform, "🔁 もう一周する", 18, 340, 444, 200, 48, () => { resultScreen.SetActive(false); EnterStage(J.GetStr(currentStage, "id")); }, "ResultRetryButton");
+        AttachHoverPop(MkButton(card.transform, "🗺 マップに戻る", 18, 60, 444, 200, 48, () => { resultScreen.SetActive(false); ShowMap(); }, "ResultToMapButton"), 1.06f, 1.03f, 0.2f);
+        AttachHoverPop(MkButton(card.transform, "🔁 もう一周する", 18, 340, 444, 200, 48, () => { resultScreen.SetActive(false); EnterStage(J.GetStr(currentStage, "id")); }, "ResultRetryButton"), 1.06f, 1.03f, 0.2f);
         resultScreen.SetActive(false);
         preserveLayout = saved;
     }
@@ -2416,18 +2461,18 @@ public class MainGame : MonoBehaviour
         SetRectStretch(catGo.GetComponent<RectTransform>(), 0, 0, 0, 0);
         teachCatGroup = catGo;
         var cg = catGo.transform;
-        MkButton(cg, "もの・こと", 18, 36, 150, 264, 64, () => TeachPickCategory("target"), "TeachCatTarget");
-        MkButton(cg, "気持ち・様子", 18, 320, 150, 264, 64, () => TeachPickCategory("emotion"), "TeachCatEmotion");
-        MkButton(cg, "すること", 18, 36, 226, 264, 64, () => TeachPickCategory("action"), "TeachCatAction");
-        MkButton(cg, "つなぎ言葉・その他", 18, 320, 226, 264, 64, () => TeachPickCategory("connect"), "TeachCatConnect");
+        AttachHoverPop(MkButton(cg, "もの・こと", 18, 36, 150, 264, 64, () => TeachPickCategory("target"), "TeachCatTarget"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(cg, "気持ち・様子", 18, 320, 150, 264, 64, () => TeachPickCategory("emotion"), "TeachCatEmotion"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(cg, "すること", 18, 36, 226, 264, 64, () => TeachPickCategory("action"), "TeachCatAction"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(cg, "つなぎ言葉・その他", 18, 320, 226, 264, 64, () => TeachPickCategory("connect"), "TeachCatConnect"), 1.04f, 1.02f);
         var sentGo = FindOrNew(ct, "TeachSentGroup");
         SetRectStretch(sentGo.GetComponent<RectTransform>(), 0, 0, 0, 0);
         teachSentGroup = sentGo;
         var sg = sentGo.transform;
-        MkButton(sg, "良い・好きな感じ", 18, 36, 150, 548, 56, () => TeachPickSentiment("positive"), "TeachSentPositive");
-        MkButton(sg, "普通・どちらでもない", 18, 36, 218, 548, 56, () => TeachPickSentiment("none"), "TeachSentNone");
-        MkButton(sg, "悪い・嫌いな感じ", 18, 36, 286, 548, 56, () => TeachPickSentiment("negative"), "TeachSentNegative");
-        MkButton(ct, "やめておく", 16, 36, 386, 180, 48, () => FinishTeach(false), "TeachSkipButton");
+        AttachHoverPop(MkButton(sg, "良い・好きな感じ", 18, 36, 150, 548, 56, () => TeachPickSentiment("positive"), "TeachSentPositive"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(sg, "普通・どちらでもない", 18, 36, 218, 548, 56, () => TeachPickSentiment("none"), "TeachSentNone"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(sg, "悪い・嫌いな感じ", 18, 36, 286, 548, 56, () => TeachPickSentiment("negative"), "TeachSentNegative"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(ct, "やめておく", 16, 36, 386, 180, 48, () => FinishTeach(false), "TeachSkipButton"), 1.045f, 1.025f);
         teachScreen.SetActive(false);
         preserveLayout = saved;
     }
@@ -2514,7 +2559,7 @@ public class MainGame : MonoBehaviour
             dim.raycastTarget = false;
             MkLabelWide(pt, "ことばを紡ぐ恋愛シミュレーション", 52, new Color(1f, 0.97f, 0.9f), 218, 72, TextAnchor.MiddleCenter, "TitleMainLabel");
             MkLabelWide(pt, "〜 プロトタイプ2 〜　5つの地域で、ことばを組み合わせて物語を紡ごう", 20, new Color(0.9f, 0.93f, 1f), 300, 30, TextAnchor.MiddleCenter, "TitleSubLabel");
-            MkButton(pt, "おわる", 16, 560, 436, 160, 40, () => Application.Quit(), "TitleQuitButton");
+            AttachHoverPop(MkButton(pt, "おわる", 16, 560, 436, 160, 40, () => Application.Quit(), "TitleQuitButton"), 1.045f, 1.025f);
         }
 
         // 描かれた「ゲームスタート」に重ねる透明ボタン。
@@ -2555,9 +2600,96 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v64 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v64 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v71 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v71 (Unity版)";
         versionLabel.fontSize = 13;
+    }
+
+    // v67: ボタンのホバー拡大アニメーション（重要度で強さを変える）。
+    // 強い版（タイトルスタート等の主ボタン）: peak 1.10 / settle 1.05
+    // 弱い版（マップ上部の補助ボタン等）: peak 1.045 / settle 1.025
+    // 一度少し行き過ぎてから落ち着く「ぎゅんっ」という動き。
+    private System.Collections.IEnumerator AnimateHoverPop(RectTransform target,
+        float peak, float settle, float duration, bool on)
+    {
+        float start = target.localScale.x;
+        float t = 0f;
+        while (t < duration)
+        {
+            t += Time.unscaledDeltaTime;
+            float u = Mathf.Clamp01(t / duration);
+            float scale;
+            if (on)
+            {
+                if (u < 0.55f)
+                {
+                    float k = u / 0.55f;
+                    k = 1f - (1f - k) * (1f - k);
+                    scale = Mathf.Lerp(start, peak, k);
+                }
+                else
+                {
+                    float k = (u - 0.55f) / 0.45f;
+                    k = k * k * (3f - 2f * k);
+                    scale = Mathf.Lerp(peak, settle, k);
+                }
+            }
+            else
+            {
+                float k = 1f - (1f - u) * (1f - u);
+                scale = Mathf.Lerp(start, 1f, k);
+            }
+            target.localScale = new Vector3(scale, scale, 1f);
+            yield return null;
+        }
+        float finalScale = on ? settle : 1f;
+        target.localScale = new Vector3(finalScale, finalScale, 1f);
+    }
+
+    private void AddHoverPop(GameObject go, RectTransform target,
+        float peak, float settle, float duration,
+        System.Action onEnter = null, System.Action onExit = null)
+    {
+        var trigger = GetOrAdd<EventTrigger>(go);
+        trigger.triggers.Clear();
+        Coroutine anim = null;
+        var enter = new EventTrigger.Entry();
+        enter.eventID = EventTriggerType.PointerEnter;
+        enter.callback.AddListener(delegate
+        {
+            if (onEnter != null) onEnter();
+            if (anim != null) StopCoroutine(anim);
+            anim = StartCoroutine(AnimateHoverPop(target, peak, settle, duration, true));
+        });
+        trigger.triggers.Add(enter);
+        var exit = new EventTrigger.Entry();
+        exit.eventID = EventTriggerType.PointerExit;
+        exit.callback.AddListener(delegate
+        {
+            if (anim != null) StopCoroutine(anim);
+            anim = StartCoroutine(AnimateHoverPop(target, peak, settle, duration, false));
+            if (onExit != null) onExit();
+        });
+        trigger.triggers.Add(exit);
+    }
+
+    // v69: ボタンに重要度別のホバー拡大を付ける。
+    // pivot が隅のボタンでも中心から膨らむよう、ホバー開始時に中心へ補正する
+    // （LayoutBubble 等が配置し直しても、次のホバーで再補正される）。
+    private void AttachHoverPop(Button btn, float peak, float settle, float duration = 0.18f)
+    {
+        if (btn == null) return;
+        var rt = btn.GetComponent<RectTransform>();
+        AddHoverPop(btn.gameObject, rt, peak, settle, duration, delegate
+        {
+            float scale = rt.localScale.x;
+            Vector2 center = rt.anchoredPosition
+                + new Vector2((0.5f - rt.pivot.x) * rt.sizeDelta.x,
+                              (0.5f - rt.pivot.y) * rt.sizeDelta.y) * scale;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = center;
+            rt.transform.SetAsLastSibling();
+        });
     }
 
     // v64: シーンに生成済みの旧タイトル部品があれば非表示にする
@@ -2575,8 +2707,41 @@ public class MainGame : MonoBehaviour
         var frameRect = GetOrAdd<RectTransform>(frameGo);
         frameRect.anchorMin = Vector2.zero;
         frameRect.anchorMax = Vector2.one;
+        frameRect.pivot = new Vector2(0.5f, 0.5f);
         frameRect.offsetMin = new Vector2(-6f, -6f);
         frameRect.offsetMax = new Vector2(6f, 6f);
+        frameRect.localScale = Vector3.one;
+        // 枠の内側をほんのり光らせて、ボタン自体が膨らむ感じにする
+        var fillGo = FindOrNew(frameGo.transform, "EdgeFill");
+        var fillImg = GetOrAdd<Image>(fillGo);
+        fillImg.sprite = null;
+        fillImg.color = new Color(1f, 0.85f, 0.45f, 0.13f);
+        fillImg.raycastTarget = false;
+        var fillRect = fillGo.GetComponent<RectTransform>();
+        fillRect.anchorMin = Vector2.zero;
+        fillRect.anchorMax = Vector2.one;
+        fillRect.offsetMin = Vector2.zero;
+        fillRect.offsetMax = Vector2.zero;
+        fillGo.transform.SetAsFirstSibling();
+        // v68: 描かれたボタン自体の切り抜き素材を重ね、枠と一緒に拡大する。
+        // 素材が無い場合は枠だけの拡大に戻る。
+        var btnSprite = Resources.Load<Sprite>("assets/title_start_button");
+        if (btnSprite != null)
+        {
+            var overlayGo = FindOrNew(frameGo.transform, "TitleStartButtonOverlay");
+            var overlayImg = GetOrAdd<Image>(overlayGo);
+            overlayImg.sprite = btnSprite;
+            overlayImg.type = Image.Type.Simple;
+            overlayImg.preserveAspect = false;
+            overlayImg.color = Color.white;
+            overlayImg.raycastTarget = false;
+            var overlayRect = overlayGo.GetComponent<RectTransform>();
+            overlayRect.anchorMin = Vector2.zero;
+            overlayRect.anchorMax = Vector2.one;
+            overlayRect.offsetMin = Vector2.zero;
+            overlayRect.offsetMax = Vector2.zero;
+            overlayGo.transform.SetSiblingIndex(1);
+        }
         var frameColor = new Color(1f, 0.85f, 0.45f, 0.9f);
         AddTitleFrameEdge(frameRect, "EdgeTop", new Vector2(0f, 1f), new Vector2(1f, 1f),
             new Vector2(0f, -4f), Vector2.zero, frameColor);
@@ -2588,16 +2753,10 @@ public class MainGame : MonoBehaviour
             new Vector2(-4f, 0f), Vector2.zero, frameColor);
         frameGo.SetActive(false);
 
-        var trigger = GetOrAdd<EventTrigger>(startBtn.gameObject);
-        trigger.triggers.Clear();
-        var enter = new EventTrigger.Entry();
-        enter.eventID = EventTriggerType.PointerEnter;
-        enter.callback.AddListener(delegate { frameGo.SetActive(true); });
-        trigger.triggers.Add(enter);
-        var exit = new EventTrigger.Entry();
-        exit.eventID = EventTriggerType.PointerExit;
-        exit.callback.AddListener(delegate { frameGo.SetActive(false); });
-        trigger.triggers.Add(exit);
+        // 主ボタンなので強めの「ぎゅんっ」（透明ボタンのため枠と光を拡大する）
+        AddHoverPop(startBtn.gameObject, frameRect, 1.10f, 1.05f, 0.22f,
+            delegate { frameGo.SetActive(true); },
+            delegate { frameGo.SetActive(false); });
     }
 
     private void AddTitleFrameEdge(RectTransform parent, string objName, Vector2 anchorMin, Vector2 anchorMax,
@@ -2617,7 +2776,7 @@ public class MainGame : MonoBehaviour
 
     private string StageDesc(Dictionary<string, object> s, Dictionary<string, object> ch)
     {
-        string desc = J.GetStr(s, "name") + "：" + J.GetStr(s, "description") + "\n登場キャラ: " + J.GetStr(ch, "name") + "（" + J.GetStr(ch, "personality") + "）";
+        string desc = J.GetStr(s, "name") + "：" + J.GetStr(s, "description") + "\nクリックすると、この場所へ移動します。";
         string cid = J.GetStr(ch, "id");
         var phases = J.GetList(J.GetDict(stories, cid), "phases");
         if (phases.Count > 0)
@@ -2648,44 +2807,519 @@ public class MainGame : MonoBehaviour
         return new Vector2((0.5f + bp[0] / hCov) * 1280f, (0.5f - bp[1] / MapOrtho) * 720f);
     }
 
+    // v65: 新しいワールドマップ絵（world_map_fantasy.jpg）の地域位置に合わせた
+    // 名前プレートの中心（1280x720 設計座標）。未知のステージは従来の計算位置を使う。
+    private Vector2 MapPlateCenter(string stageId)
+    {
+        switch (stageId)
+        {
+            case "forest": return new Vector2(300f, 205f);
+            case "mine": return new Vector2(965f, 220f);
+            case "mystic_forest": return new Vector2(250f, 510f);
+            case "savanna": return new Vector2(640f, 560f);
+            case "city": return new Vector2(1015f, 505f);
+            default: return RegionCenter(stageId);
+        }
+    }
+
+    // 背景マップは画面中央基準で敷かれるため、プレートと当たり判定も中央基準にする。
+    // 画面比率が16:9からずれても、絵の地域とプレートの位置関係が保たれる。
+    private void SetRectCenter(RectTransform rt, Vector2 center, float w, float h)
+    {
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(center.x - 640f, 360f - center.y);
+        rt.sizeDelta = new Vector2(w, h);
+    }
+
+    // シーン生成済みの部品を再利用する場合、MkLabel / MkPanel は文字・色・位置を
+    // 上書きしない。マップ画面は新しい見た目を確実に出すため、ここで明示的に整える。
+    private void StyleMapLabel(Text t, string text, int size, Color color,
+        float x, float y, float w, float h, TextAnchor anchor)
+    {
+        t.text = text;
+        t.font = jpFont;
+        t.fontSize = size;
+        t.color = color;
+        t.alignment = anchor;
+        t.horizontalOverflow = HorizontalWrapMode.Wrap;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        t.raycastTarget = false;
+        SetRect(t.rectTransform, x, y, w, h);
+    }
+
+    private void StyleMapPanel(Image img, Color color, float x, float y, float w, float h, Sprite sprite)
+    {
+        img.sprite = sprite;
+        img.type = Image.Type.Sliced;
+        img.color = color;
+        img.raycastTarget = false;
+        SetRect(img.rectTransform, x, y, w, h);
+    }
+
+    private Image AddMapFrameEdge(Transform parent, string objName,
+        float x, float y, float w, float h, Color color)
+    {
+        var go = FindOrNew(parent, objName);
+        var img = GetOrAdd<Image>(go);
+        img.sprite = null;
+        img.color = color;
+        img.raycastTarget = false;
+        SetRect(img.rectTransform, x, y, w, h);
+        return img;
+    }
+
+    private void SetMapZoneHighlight(Image glow, Image plate, List<Image> edges, Color accent, Color plateBase, bool on)
+    {
+        glow.color = new Color(accent.r, accent.g, accent.b, on ? 0.42f : 0.16f);
+        plate.color = new Color(plateBase.r, plateBase.g, plateBase.b, on ? 0.78f : 0.67f);
+        Color edge = Color.Lerp(accent, Color.white, on ? 0.35f : 0.15f);
+        edge.a = on ? 1f : 0.85f;
+        foreach (var e in edges) e.color = edge;
+    }
+
+    // v66: ホバーでプレートが「ぎゅんっ」と大きくなるアニメーション。
+    // 一度少し行き過ぎて（1.14倍）から 1.08倍に落ち着く。外すと元の大きさへ戻る。
+    private System.Collections.IEnumerator AnimateMapZoneScale(Image glow, Image plate, bool on)
+    {
+        float start = plate.rectTransform.localScale.x;
+        float duration = on ? 0.22f : 0.18f;
+        float t = 0f;
+        while (t < duration)
+        {
+            t += Time.unscaledDeltaTime;
+            float u = Mathf.Clamp01(t / duration);
+            float scale;
+            if (on)
+            {
+                // 前半で一気に膨らみ、後半で少し戻って落ち着く
+                float peak = 1.14f, settle = 1.08f;
+                if (u < 0.55f)
+                {
+                    float k = u / 0.55f;
+                    k = 1f - (1f - k) * (1f - k); // easeOut
+                    scale = Mathf.Lerp(start, peak, k);
+                }
+                else
+                {
+                    float k = (u - 0.55f) / 0.45f;
+                    k = k * k * (3f - 2f * k); // smoothstep
+                    scale = Mathf.Lerp(peak, settle, k);
+                }
+            }
+            else
+            {
+                float k = 1f - (1f - u) * (1f - u); // easeOut
+                scale = Mathf.Lerp(start, 1f, k);
+            }
+            plate.rectTransform.localScale = new Vector3(scale, scale, 1f);
+            float glowScale = 1f + (scale - 1f) * 1.15f;
+            glow.rectTransform.localScale = new Vector3(glowScale, glowScale, 1f);
+            yield return null;
+        }
+        float finalScale = on ? 1.08f : 1f;
+        plate.rectTransform.localScale = new Vector3(finalScale, finalScale, 1f);
+        float finalGlow = 1f + (finalScale - 1f) * 1.15f;
+        glow.rectTransform.localScale = new Vector3(finalGlow, finalGlow, 1f);
+    }
+
+    private void AddMapZoneHover(GameObject go, Image glow, Image plate, List<Image> edges,
+        Color accent, Color plateBase, Dictionary<string, object> stage, Dictionary<string, object> ch)
+    {
+        var trigger = GetOrAdd<EventTrigger>(go);
+        trigger.triggers.Clear();
+        Coroutine scaleAnim = null;
+        var enter = new EventTrigger.Entry();
+        enter.eventID = EventTriggerType.PointerEnter;
+        enter.callback.AddListener(delegate
+        {
+            if (mapInfoLabel != null) mapInfoLabel.text = StageDesc(stage, ch);
+            SetMapZoneHighlight(glow, plate, edges, accent, plateBase, true);
+            glow.transform.SetAsLastSibling();
+            plate.transform.SetAsLastSibling();
+            if (scaleAnim != null) StopCoroutine(scaleAnim);
+            scaleAnim = StartCoroutine(AnimateMapZoneScale(glow, plate, true));
+        });
+        trigger.triggers.Add(enter);
+        var exit = new EventTrigger.Entry();
+        exit.eventID = EventTriggerType.PointerExit;
+        exit.callback.AddListener(delegate
+        {
+            SetMapZoneHighlight(glow, plate, edges, accent, plateBase, false);
+            if (scaleAnim != null) StopCoroutine(scaleAnim);
+            scaleAnim = StartCoroutine(AnimateMapZoneScale(glow, plate, false));
+        });
+        trigger.triggers.Add(exit);
+    }
+
+    // 小さい装飾部品（円・ダイヤ・花びら等）をプレート内座標で置く。
+    private Image AddMapDecor(Transform parent, string objName, float cx, float cy,
+        float w, float h, Color color, float rotation = 0f, bool rounded = true)
+    {
+        var go = FindOrNew(parent, objName);
+        go.SetActive(true);
+        var img = GetOrAdd<Image>(go);
+        img.sprite = rounded ? CircleSprite() : null;
+        img.type = Image.Type.Simple;
+        img.color = color;
+        img.raycastTarget = false;
+        SetRect(img.rectTransform, cx - w / 2f, cy - h / 2f, w, h);
+        img.rectTransform.localRotation = Quaternion.Euler(0f, 0f, rotation);
+        return img;
+    }
+
+    // 立ち絵の中で顔まわりが占める範囲（UV座標、下原点）。
+    private Rect MapFaceUv(string sid)
+    {
+        switch (sid)
+        {
+            case "mine": return new Rect(0.22f, 0.70f, 0.56f, 0.28f);
+            case "mystic_forest": return new Rect(0.28f, 0.74f, 0.44f, 0.22f);
+            case "savanna": return new Rect(0.20f, 0.70f, 0.60f, 0.30f);
+            default: return new Rect(0.20f, 0.70f, 0.60f, 0.28f);
+        }
+    }
+
+    // 地域モチーフのアイコン（顔素材が無い場合のフォールバック）。
+    private void AddMapIcon(Transform plate, string sid, float cx, float cy, Color accent, Color accentDark)
+    {
+        Color white = new Color(1f, 1f, 1f, 0.92f);
+        switch (sid)
+        {
+            case "forest": // 葉
+                AddMapDecor(plate, "ZoneIconLeaf_" + sid, cx, cy, 30, 16, accent, 35f);
+                AddMapDecor(plate, "ZoneIconLeafStem_" + sid, cx, cy, 26, 2, white, 35f, false);
+                break;
+            case "mine": // 宝石
+                AddMapDecor(plate, "ZoneIconGem_" + sid, cx, cy, 22, 30, accent, 0f, false);
+                AddMapDecor(plate, "ZoneIconGemLine_" + sid, cx, cy - 4, 22, 2, white, 0f, false);
+                break;
+            case "mystic_forest": // キノコ
+                AddMapDecor(plate, "ZoneIconCap_" + sid, cx, cy - 6, 32, 18, accent);
+                AddMapDecor(plate, "ZoneIconStem_" + sid, cx, cy + 8, 10, 14, new Color(1f, 0.98f, 0.95f, 1f), 0f, false);
+                AddMapDecor(plate, "ZoneIconDot1_" + sid, cx - 8, cy - 9, 5, 5, white);
+                AddMapDecor(plate, "ZoneIconDot2_" + sid, cx + 3, cy - 13, 5, 5, white);
+                AddMapDecor(plate, "ZoneIconDot3_" + sid, cx + 10, cy - 7, 5, 5, white);
+                break;
+            case "savanna": // 肉球
+                AddMapDecor(plate, "ZoneIconPawMain_" + sid, cx, cy + 7, 20, 15, accent);
+                AddMapDecor(plate, "ZoneIconPaw1_" + sid, cx - 13, cy - 5, 8, 10, accent);
+                AddMapDecor(plate, "ZoneIconPaw2_" + sid, cx - 5, cy - 11, 8, 10, accent);
+                AddMapDecor(plate, "ZoneIconPaw3_" + sid, cx + 5, cy - 11, 8, 10, accent);
+                AddMapDecor(plate, "ZoneIconPaw4_" + sid, cx + 13, cy - 5, 8, 10, accent);
+                break;
+            default: // 家（都会）
+                AddMapDecor(plate, "ZoneIconRoof_" + sid, cx, cy - 9, 24, 24, accentDark, 45f, false);
+                AddMapDecor(plate, "ZoneIconHouse_" + sid, cx, cy + 5, 22, 18, new Color(1f, 0.98f, 0.95f, 1f), 0f, false);
+                AddMapDecor(plate, "ZoneIconDoor_" + sid, cx, cy + 8, 8, 12, accent, 0f, false);
+                break;
+        }
+    }
+
     private void BuildMapScreen()
     {
-        var panel = MkPanelStretch(root, new Color(0.4f, 0.55f, 0.75f, 1f), "MapPanel");
+        // v65: マップ画面はシーン生成済みの旧配置に左右されず、新しい絵と
+        // プレート配置をコードで確定させる（リザルト画面と同じ方式）。
+        bool saved = preserveLayout;
+        preserveLayout = false;
+
+        var panel = MkPanelStretch(root, new Color(0.23f, 0.16f, 0.22f, 1f), "MapPanel");
+        panel.color = new Color(0.23f, 0.16f, 0.22f, 1f);
+        panel.raycastTarget = false;
         mapScreen = panel.gameObject;
         var pt = panel.transform;
+
         var bgGo = FindOrNew(pt, "MapBg");
         var bg = GetOrAdd<RawImage>(bgGo);
+        bg.color = Color.white;
         bg.raycastTarget = false;
-        SetCover(bg, LoadTex("res://assets/world_map_top.png"));
-        var header = MkPanelTopBand(pt, new Color(0.05f, 0.06f, 0.12f, 0.82f), 56, "MapHeader");
+        // v65: 5地域を描き込んだ新しいワールドマップ。素材が無い環境では旧マップへ戻す。
+        var mapTex = LoadTex("res://assets/world_map_fantasy.jpg");
+        if (mapTex == null) mapTex = LoadTex("res://assets/world_map_top.png");
+        SetCover(bg, mapTex);
+        bgGo.transform.SetAsFirstSibling();
+
+        // 絵の鮮やかさを残しつつ、プレートと上下の帯が読みやすくなる程度にだけ沈める。
+        var shade = MkRectStretch(pt, new Color(0.31f, 0.14f, 0.27f, 0.05f), "MapShade");
+        shade.sprite = null;
+        shade.color = new Color(0.31f, 0.14f, 0.27f, 0.05f);
+        shade.raycastTarget = false;
+        SetRectStretch(shade.rectTransform, 0, 0, 0, 0);
+        shade.transform.SetSiblingIndex(1);
+
+        var header = MkPanelTopBand(pt, new Color(0.29f, 0.19f, 0.27f, 0.89f), 56, "MapHeader");
+        header.sprite = null;
+        header.color = new Color(0.29f, 0.19f, 0.27f, 0.89f);
         header.raycastTarget = false;
-        MkLabel(header.transform, "🗺 行き先を選んでください", 22, Color.white, 20, 14, 800, 28, TextAnchor.UpperLeft, "MapHeaderLabel");
-        MkButtonA(header.transform, "好感度リセット", 13, 996, 10, 132, 36, ResetAffection, 1, 1, "MapResetButton");
-        MkButtonA(header.transform, "タイトルへ", 15, 1140, 10, 120, 36, ShowTitle, 1, 1, "MapToTitleButton");
+        var headerLine = AddMapFrameEdge(header.transform, "MapHeaderLine", 0, 54, 1280, 2,
+            new Color(0.96f, 0.77f, 0.42f, 0.75f));
+        headerLine.rectTransform.anchorMin = new Vector2(0f, 0f);
+        headerLine.rectTransform.anchorMax = new Vector2(1f, 0f);
+        headerLine.rectTransform.offsetMin = Vector2.zero;
+        headerLine.rectTransform.offsetMax = new Vector2(0f, 2f);
+        var headerLabel = MkLabel(header.transform, "行き先を選んでください", 23, Color.white,
+            22, 13, 700, 32, TextAnchor.UpperLeft, "MapHeaderLabel");
+        StyleMapLabel(headerLabel, "行き先を選んでください", 23, Color.white,
+            22, 13, 700, 32, TextAnchor.UpperLeft);
+
+        var resetBtn = MkButtonA(header.transform, "好感度リセット", 14, 996, 10, 132, 36,
+            ResetAffection, 1, 1, "MapResetButton");
+        var titleBtn = MkButtonA(header.transform, "タイトルへ", 15, 1140, 10, 120, 36,
+            ShowTitle, 1, 1, "MapToTitleButton");
+        foreach (var hb in new Button[] { resetBtn, titleBtn })
+        {
+            var himg = hb.GetComponent<Image>();
+            if (himg != null)
+            {
+                himg.sprite = ButtonSprite();
+                himg.type = Image.Type.Sliced;
+                himg.color = new Color(1f, 0.96f, 0.97f, 0.95f);
+                himg.raycastTarget = true;
+            }
+            var hcap = hb.GetComponentInChildren<Text>();
+            if (hcap != null)
+            {
+                hcap.color = new Color(0.31f, 0.18f, 0.28f, 1f);
+                hcap.alignment = TextAnchor.MiddleCenter;
+                hcap.raycastTarget = false;
+            }
+        }
+        SetRectA(resetBtn.GetComponent<RectTransform>(), 1, 1, AnchorX(1, 996, 132), 10, 132, 36);
+        SetRectA(titleBtn.GetComponent<RectTransform>(), 1, 1, AnchorX(1, 1140, 120), 10, 120, 36);
+        // 補助ボタンなので弱めの拡大（主役のプレートより目立たせない）。
+        // 中心から膨らむよう pivot を中央にし、位置を補正する。
+        foreach (var hb in new Button[] { resetBtn, titleBtn })
+        {
+            var hrt = hb.GetComponent<RectTransform>();
+            float hw = hrt.sizeDelta.x, hh = hrt.sizeDelta.y;
+            float rightDist = -hrt.anchoredPosition.x;
+            float topDist = -hrt.anchoredPosition.y;
+            hrt.pivot = new Vector2(0.5f, 0.5f);
+            hrt.anchoredPosition = new Vector2(-(rightDist + hw / 2f), -(topDist + hh / 2f));
+            hrt.localScale = Vector3.one;
+            AddHoverPop(hb.gameObject, hrt, 1.045f, 1.025f, 0.18f);
+        }
+
         foreach (var s in stages)
         {
             string sid = J.GetStr(s, "id");
+            var stage = s;
             var ch = CharForStage(sid);
-            string btnText = J.GetStr(s, "icon") + " " + J.GetStr(s, "name") + "\n" + J.GetStr(ch, "name");
-            Vector2 ctr = RegionCenter(sid);
-            var b = MkButton(pt, btnText, 17, ctr.x - 104, ctr.y - 31, 208, 62, () => EnterStage(sid), "Zone_" + sid);
-            // 地域ボタンは画面中央基準に置く（中央基準で表示される背景マップと常に一致させる）
-            if (!preserveLayout)
+            Vector2 center = MapPlateCenter(sid);
+            Color accent = HexColor(J.GetStr(ch, "accent"),
+                HexColor(J.GetStr(s, "color"), new Color(0.95f, 0.77f, 0.42f)));
+            Color accentLight = Color.Lerp(accent, Color.white, 0.38f);
+
+            float plateW = sid == "savanna" ? 292f : 272f;
+            float plateH = sid == "savanna" ? 98f : 94f;
+            Color plateBase = Color.Lerp(Color.white, accent, 0.22f);
+            Color accentDark = Color.Lerp(accent, Color.black, 0.38f);
+            Color gold = new Color(0.87f, 0.68f, 0.36f, 1f);
+            Color pink = new Color(0.96f, 0.45f, 0.71f, 0.92f);
+            float plateX = center.x - plateW / 2f;
+            float plateY = center.y - plateH / 2f;
+
+            var glow = MkPanel(pt, new Color(accent.r, accent.g, accent.b, 0.16f),
+                plateX - 8, plateY - 8, plateW + 16, plateH + 16, "ZoneGlow_" + sid);
+            StyleMapPanel(glow, new Color(accent.r, accent.g, accent.b, 0.16f),
+                plateX - 8, plateY - 8, plateW + 16, plateH + 16, RoundedSprite());
+            SetRectCenter(glow.rectTransform, center, plateW + 16, plateH + 16);
+
+            var plate = MkPanel(pt, new Color(plateBase.r, plateBase.g, plateBase.b, 0.67f),
+                plateX, plateY, plateW, plateH, "ZonePlate_" + sid);
+            StyleMapPanel(plate, new Color(plateBase.r, plateBase.g, plateBase.b, 0.67f),
+                plateX, plateY, plateW, plateH, ButtonSprite());
+            SetRectCenter(plate.rectTransform, center, plateW, plateH);
+
+            Color edgeColor = Color.Lerp(accent, Color.white, 0.15f);
+            edgeColor.a = 0.85f;
+            var edges = new List<Image>
             {
-                var brt = b.GetComponent<RectTransform>();
-                brt.anchorMin = new Vector2(0.5f, 0.5f);
-                brt.anchorMax = new Vector2(0.5f, 0.5f);
-                brt.pivot = new Vector2(0.5f, 0.5f);
-                brt.anchoredPosition = new Vector2(ctr.x - 640f, 360f - ctr.y);
+                AddMapFrameEdge(plate.transform, "ZoneFrameTop_" + sid, 10, 1, plateW - 20, 2, edgeColor),
+                AddMapFrameEdge(plate.transform, "ZoneFrameBottom_" + sid, 10, plateH - 3, plateW - 20, 2, edgeColor),
+                AddMapFrameEdge(plate.transform, "ZoneFrameLeft_" + sid, 1, 10, 2, plateH - 20, edgeColor),
+                AddMapFrameEdge(plate.transform, "ZoneFrameRight_" + sid, plateW - 3, 10, 2, plateH - 20, edgeColor),
+            };
+
+            // 旧版（キャラ入りプレート）の部品が残っていたら隠す。
+            foreach (string oldName in new string[] { "ZonePortraitFrame_" + sid, "ZonePortraitBg_" + sid, "ZoneCharLabel_" + sid })
+            {
+                var oldObj = plate.transform.Find(oldName);
+                if (oldObj != null) oldObj.gameObject.SetActive(false);
             }
-            AddPointerEnter(b.gameObject, () => { mapInfoLabel.text = StageDesc(s, ch); });
+
+            // 金の内枠
+            AddMapFrameEdge(plate.transform, "ZoneInnerTop_" + sid, 12, 5, plateW - 24, 1, gold);
+            AddMapFrameEdge(plate.transform, "ZoneInnerBottom_" + sid, 12, plateH - 6, plateW - 24, 1, gold);
+            AddMapFrameEdge(plate.transform, "ZoneInnerLeft_" + sid, 5, 12, 1, plateH - 24, gold);
+            AddMapFrameEdge(plate.transform, "ZoneInnerRight_" + sid, plateW - 6, 12, 1, plateH - 24, gold);
+
+            // 下地の星模様（控えめ）
+            for (int i = 0; i < 18; i++)
+            {
+                float px = 16f + (i * 53) % (plateW - 32f);
+                float py = 14f + (i * 37) % (plateH - 28f);
+                AddMapDecor(plate.transform, "ZoneStar_" + sid + "_" + i, px, py, 6, 6,
+                    new Color(1f, 1f, 1f, 0.22f), 45f, false);
+            }
+
+            // 上下のレース（スカラップ）
+            Color lace = Color.Lerp(Color.white, accent, 0.45f);
+            lace.a = 0.74f;
+            int laceCount = Mathf.FloorToInt((plateW - 28f) / 16f);
+            for (int i = 0; i <= laceCount; i++)
+            {
+                float lx = 14f + i * 16f;
+                AddMapDecor(plate.transform, "ZoneLaceTop_" + sid + "_" + i, lx, 1, 14, 14, lace);
+                AddMapDecor(plate.transform, "ZoneLaceBottom_" + sid + "_" + i, lx, plateH - 1, 14, 14, lace);
+            }
+
+            // 四隅のダイヤと花びら、上中央の宝石、左右の飾り、下中央のハート
+            AddMapDecor(plate.transform, "ZoneCornerTL_" + sid, 1, 1, 11, 11, gold, 45f, false);
+            AddMapDecor(plate.transform, "ZoneCornerTR_" + sid, plateW - 1, 1, 11, 11, gold, 45f, false);
+            AddMapDecor(plate.transform, "ZoneCornerBL_" + sid, 1, plateH - 1, 11, 11, gold, 45f, false);
+            AddMapDecor(plate.transform, "ZoneCornerBR_" + sid, plateW - 1, plateH - 1, 11, 11, gold, 45f, false);
+            AddMapDecor(plate.transform, "ZoneTopGem_" + sid, plateW / 2f, 0, 13, 13, pink, 45f, false);
+            AddMapDecor(plate.transform, "ZoneSideL_" + sid, -2, plateH / 2f, 14, 14, pink, 45f, false);
+            AddMapDecor(plate.transform, "ZoneSideR_" + sid, plateW + 2, plateH / 2f, 14, 14, pink, 45f, false);
+            AddMapDecor(plate.transform, "ZoneHeartL_" + sid, plateW / 2f - 4, plateH + 1, 9, 9, pink);
+            AddMapDecor(plate.transform, "ZoneHeartR_" + sid, plateW / 2f + 4, plateH + 1, 9, 9, pink);
+            AddMapDecor(plate.transform, "ZoneHeartTip_" + sid, plateW / 2f, plateH + 6, 10, 10, pink, 45f, false);
+            // リボンの垂れ
+            AddMapDecor(plate.transform, "ZoneRibbonL_" + sid, 26, plateH + 4, 16, 16, pink, 45f, false);
+            AddMapDecor(plate.transform, "ZoneRibbonR_" + sid, plateW - 26, plateH + 4, 16, 16, pink, 45f, false);
+            // 吊り水晶
+            foreach (float hx in new float[] { 22f, plateW - 22f })
+            {
+                string side = hx < plateW / 2f ? "L" : "R";
+                for (int k = 0; k < 3; k++)
+                    AddMapDecor(plate.transform, "ZoneChain" + side + "_" + sid + "_" + k, hx, 12 + k * 7, 4, 4, gold);
+                AddMapDecor(plate.transform, "ZoneCrystal" + side + "_" + sid, hx, 38, 11, 16,
+                    new Color(0.75f, 0.88f, 1f, 0.92f), 45f, false);
+            }
+
+            // アイコンのメダリオン（花びらリング＋白い円）
+            float icx = 38f, icy = plateH / 2f;
+            for (int k = 0; k < 12; k++)
+            {
+                float ang = k * 30f * Mathf.Deg2Rad;
+                Color petal = Color.Lerp(Color.white, accent, 0.5f);
+                petal.a = 0.88f;
+                AddMapDecor(plate.transform, "ZoneMedalPetal_" + sid + "_" + k,
+                    icx + Mathf.Cos(ang) * 27f, icy + Mathf.Sin(ang) * 27f, 12, 12, petal);
+            }
+            AddMapDecor(plate.transform, "ZoneMedalRing_" + sid, icx, icy, 52, 52, gold);
+            // アイコンの背景は透過（顔の切り抜きの透明部分からプレートが透ける）
+            AddMapDecor(plate.transform, "ZoneMedalFace_" + sid, icx, icy, 46, 46,
+                new Color(1f, 1f, 1f, 0f));
+            // v69: アイコンは地域モチーフではなく担当キャラの顔にする。
+            // 立ち絵の顔まわりを円形に切り抜いてメダリオンへ入れる。
+            // 素材が無い場合は従来のモチーフアイコンに戻る。
+            foreach (Transform child in plate.transform)
+                if (child.name.StartsWith("ZoneIcon")) child.gameObject.SetActive(false);
+            var faceTex = LoadTex(J.GetStr(ch, "portrait"));
+            if (faceTex != null)
+            {
+                var maskGo = FindOrNew(plate.transform, "ZoneFaceMask_" + sid);
+                maskGo.SetActive(true);
+                var maskImg = GetOrAdd<Image>(maskGo);
+                maskImg.sprite = CircleSprite();
+                maskImg.type = Image.Type.Simple;
+                maskImg.color = Color.white;
+                maskImg.raycastTarget = false;
+                var mask = GetOrAdd<Mask>(maskGo);
+                mask.showMaskGraphic = false;
+                SetRect(maskGo.GetComponent<RectTransform>(), icx - 23f, icy - 23f, 46f, 46f);
+                var faceGo = FindOrNew(maskGo.transform, "ZoneFace_" + sid);
+                faceGo.SetActive(true);
+                var faceImg = GetOrAdd<RawImage>(faceGo);
+                faceImg.texture = faceTex;
+                faceImg.color = Color.white;
+                faceImg.raycastTarget = false;
+                faceImg.uvRect = MapFaceUv(sid);
+                var frt = faceGo.GetComponent<RectTransform>();
+                frt.anchorMin = Vector2.zero;
+                frt.anchorMax = Vector2.one;
+                frt.offsetMin = Vector2.zero;
+                frt.offsetMax = Vector2.zero;
+            }
+            else
+            {
+                AddMapIcon(plate.transform, sid, icx, icy, accent, accentDark);
+            }
+
+            Color plum = new Color(0.26f, 0.16f, 0.24f, 1f);
+            var stageLabel = MkLabel(plate.transform, J.GetStr(s, "name"), sid == "savanna" ? 21 : 20, plum,
+                74, 11, plateW - 86, 30, TextAnchor.UpperLeft, "ZoneStageLabel_" + sid);
+            StyleMapLabel(stageLabel, J.GetStr(s, "name"), sid == "savanna" ? 21 : 20, plum,
+                74, 11, plateW - 86, 30, TextAnchor.UpperLeft);
+            var stageOutline = GetOrAdd<Outline>(stageLabel.gameObject);
+            stageOutline.effectColor = new Color(1f, 1f, 1f, 0.75f);
+            stageOutline.effectDistance = new Vector2(1f, -1f);
+            // 地域名の下の金の飾り線と宝石
+            AddMapFrameEdge(plate.transform, "ZoneNameLine_" + sid, 74, 40, 128, 2, gold);
+            AddMapDecor(plate.transform, "ZoneNameGem_" + sid, 74 + 64, 41, 9, 9, pink, 45f, false);
+
+            string descText = WrapText(J.GetStr(s, "description"), 14, plateW - 88f);
+            var descLabel = MkLabel(plate.transform, descText, 14, new Color(0.33f, 0.20f, 0.29f, 1f),
+                74, 47, plateW - 86, 42, TextAnchor.UpperLeft, "ZoneDescLabel_" + sid);
+            StyleMapLabel(descLabel, descText, 14, new Color(0.33f, 0.20f, 0.29f, 1f),
+                74, 47, plateW - 86, 42, TextAnchor.UpperLeft);
+            descLabel.lineSpacing = 1.15f;
+            var descOutline = GetOrAdd<Outline>(descLabel.gameObject);
+            descOutline.effectColor = new Color(1f, 1f, 1f, 0.65f);
+            descOutline.effectDistance = new Vector2(1f, -1f);
+
+            // 当たり判定はプレートより広く取り、地域の絵そのものを押せる感覚にする。
+            // 見た目はプレート側が担当するので、ボタン自体は透明にする。
+            var b = MkButton(pt, "", 17, center.x - 150, center.y - 75, 300, 150,
+                () => EnterStage(sid), "Zone_" + sid);
+            SetRectCenter(b.GetComponent<RectTransform>(), center, 300, 150);
+            var bimg = b.GetComponent<Image>();
+            if (bimg != null)
+            {
+                bimg.sprite = null;
+                bimg.color = new Color(1f, 1f, 1f, 0f);
+                bimg.raycastTarget = true;
+            }
+            b.targetGraphic = bimg;
+            b.transition = Selectable.Transition.None;
+            var nav = b.navigation;
+            nav.mode = Navigation.Mode.None;
+            b.navigation = nav;
+            var cap = b.GetComponentInChildren<Text>();
+            if (cap != null)
+            {
+                cap.text = "";
+                cap.raycastTarget = false;
+            }
+            AddMapZoneHover(b.gameObject, glow, plate, edges, accent, plateBase, stage, ch);
         }
-        var info = MkPanelBottomBand(pt, new Color(0.05f, 0.06f, 0.12f, 0.82f), 72, "MapInfoBar");
+
+        var info = MkPanelBottomBand(pt, new Color(0.29f, 0.19f, 0.27f, 0.89f), 84, "MapInfoBar");
+        info.sprite = null;
+        info.color = new Color(0.29f, 0.19f, 0.27f, 0.89f);
         info.raycastTarget = false;
-        mapInfoLabel = MkLabel(info.transform, "地域にカーソルを合わせると説明が出ます。クリックでその地域へ出発します。", 16, new Color(0.95f, 0.96f, 1f), 20, 10, 1240, 56, TextAnchor.UpperLeft, "MapInfoLabel");
-        SetRectStretch(mapInfoLabel.rectTransform, 20, 10, 20, 6);
-        FitText(mapInfoLabel, 11, 16);
+        var infoLine = AddMapFrameEdge(info.transform, "MapInfoLine", 0, 0, 1280, 2,
+            new Color(0.96f, 0.77f, 0.42f, 0.75f));
+        infoLine.rectTransform.anchorMin = new Vector2(0f, 1f);
+        infoLine.rectTransform.anchorMax = new Vector2(1f, 1f);
+        infoLine.rectTransform.offsetMin = new Vector2(0f, -2f);
+        infoLine.rectTransform.offsetMax = Vector2.zero;
+        mapInfoLabel = MkLabel(info.transform,
+            "地域にカーソルを合わせると説明が出ます。クリックでその地域へ出発します。",
+            15, new Color(0.95f, 0.96f, 1f), 22, 9, 1236, 68,
+            TextAnchor.UpperLeft, "MapInfoLabel");
+        StyleMapLabel(mapInfoLabel,
+            "地域にカーソルを合わせると説明が出ます。クリックでその地域へ出発します。",
+            15, new Color(0.95f, 0.96f, 1f), 22, 9, 1236, 68, TextAnchor.UpperLeft);
+        mapInfoLabel.lineSpacing = 1.05f;
+        SetRectStretch(mapInfoLabel.rectTransform, 22, 9, 22, 7);
+        FitText(mapInfoLabel, 11, 15);
+
         mapScreen.SetActive(false);
+        preserveLayout = saved;
     }
 
     private void ShowTitle()
@@ -3365,8 +3999,8 @@ public class MainGame : MonoBehaviour
         if (questionLabel != null)
         {
             string qtext = J.GetStr(currentChar, "name") + "「" + J.GetStr(q, "text") + "」";
-            questionLabel.fontSize = FitFontForBox(qtext, 17, 12, S.referenceWidth - 64, 34f);
-            questionLabel.text = WrapText(qtext, questionLabel.fontSize, S.referenceWidth - 64);
+            questionLabel.fontSize = FitFontForBox(qtext, 17, 12, S.referenceWidth - 80, 28f);
+            questionLabel.text = WrapText(qtext, questionLabel.fontSize, S.referenceWidth - 80);
         }
         if (hintLabel != null) hintLabel.text = "ⓘ 単語を選んで、自由に文章を作りましょう！";
         personalityLabel.gameObject.SetActive(false);
@@ -3551,6 +4185,7 @@ public class MainGame : MonoBehaviour
                 RefreshTabs();
                 RenderPaletteGrid();
             });
+            AttachHoverPop(tab, 1.03f, 1.015f, 0.15f); // v69: 密集ボタンはごく弱
             tabButtons.Add(new KeyValuePair<string, Button>(catId, tab));
             x += tw + 6f;
         }
@@ -3677,6 +4312,7 @@ public class MainGame : MonoBehaviour
             selectedCounts.TryGetValue(text, out selCount);
             var token = w;
             var b = MkButton(paletteArea, text, wordFont, 0, 0, 60, 34, () => AddWord(token));
+            AttachHoverPop(b, 1.03f, 1.015f, 0.15f); // v69: 星には付けない（親と二重に膨らむため）
             paletteButtons.Add(new KeyValuePair<string, Button>(text, b));
             var img = b.GetComponent<Image>();
             // v26: 単語ボタンは白背景＋黒文字にする。選ばれている単語は淡い緑で示す。
@@ -3805,6 +4441,7 @@ public class MainGame : MonoBehaviour
             int idx = i;
             // カード本体を押すと選択（◀▶で並べ替え）、右端の × で削除
             var chip = MkButton(chipsGroup, text, font, x, y, 60, chipH, () => { selectedChip = idx; RefreshSentence(); });
+            AttachHoverPop(chip, 1.03f, 1.015f, 0.15f); // v69: ×には付けない（親と二重に膨らむため）
             var label = chip.GetComponentInChildren<Text>();
             // v26: チップも白背景＋黒文字にする（暗い発言パネルの上で、白いチップがよく見える）
             if (label != null) label.color = new Color(0.22f, 0.18f, 0.14f, 1f);
