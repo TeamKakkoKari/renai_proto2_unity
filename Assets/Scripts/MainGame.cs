@@ -956,14 +956,15 @@ public class MainGame : MonoBehaviour
     // オフセットはその位置への上乗せ。
     private float EvalValueX(string labelText)
     {
-        return 16f + TextWidthPxGlyphs(labelText + "　", S.evalFontSize) + S.evalValueOffsetX;
+        // v71: ラベルを右へ寄せた分、数値も一緒に右へずらす。
+        return 28f + TextWidthPxGlyphs(labelText + "　", S.evalFontSize) + S.evalValueOffsetX;
     }
 
     // v56: 評価カードの数値欄の幅。カードの右余白（16px）まで。オフセットで
     // 右へ寄せた分だけ狭くなる。極端に狭くなっても 40px は残す。
     private float EvalValueWidth(string labelText)
     {
-        return Mathf.Max(40f, S.evalCardWidth - 32f - TextWidthPxGlyphs(labelText + "　", S.evalFontSize) - S.evalValueOffsetX);
+        return Mathf.Max(40f, S.evalCardWidth - 44f - TextWidthPxGlyphs(labelText + "　", S.evalFontSize) - S.evalValueOffsetX);
     }
 
     // v56: 評価カードの数値欄の配置。SetRectForce と同じくロック中はシーン側を
@@ -1016,8 +1017,10 @@ public class MainGame : MonoBehaviour
     private void MkEvalRow(Transform ct, string labelText, float rowY, string labelName, string valueName, out Text value)
     {
         var rowColor = new Color(0.30f, 0.22f, 0.18f);
-        var label = MkLabel(ct, labelText, S.evalFontSize, rowColor, 16, rowY, S.evalCardWidth - 32f, 24, TextAnchor.UpperLeft, labelName);
+        var label = MkLabel(ct, labelText, S.evalFontSize, rowColor, 28, rowY, S.evalCardWidth - 44f, 24, TextAnchor.UpperLeft, labelName);
         label.text = labelText;
+        // v71: ラベルがカード左端に張り付いて見切れていたため右へ寄せ、位置を確定させる。
+        SetRectForce(label.rectTransform, 28, rowY, S.evalCardWidth - 44f, 24);
         value = MkLabel(ct, "―", S.evalFontSize, EvalValueColor(rowColor), EvalValueX(labelText), rowY + S.evalValueOffsetY, EvalValueWidth(labelText), 24, TextAnchor.UpperLeft, valueName);
         value.text = "―";
         // v58: 数値は「変更前 → 現在（増減）」で長くなったため、折り返しで
@@ -1049,8 +1052,9 @@ public class MainGame : MonoBehaviour
         // 吹き出し本体の位置もここで確定する（シーンの値が違っていても、文字とずれないように）。
         // v27: SetRectForce で、preserveLayout に関わらず必ず適用する。
         SetRectForce(bubblePanel.rectTransform, S.bubbleX, S.bubbleY, S.bubbleWidth, bubblePanel.rectTransform.sizeDelta.y);
-        float boxW = S.bubbleWidth - 2f * S.bubblePadding;
-        float padX = S.bubblePadding, padTop = S.bubbleTopPadding; // v29: 上余白も広げる
+        // v71: 文字が枠の左端・上端に張り付いて見切れていたため、内側へ少し寄せる。
+        float boxW = S.bubbleWidth - 2f * S.bubblePadding - 8f;
+        float padX = S.bubblePadding + 8f, padTop = S.bubbleTopPadding + 6f; // v29: 上余白も広げる
         float y = padTop; // 吹き出し内座標（上端からの距離）
         nameLabel.resizeTextForBestFit = false;
         if (!S.bubbleLocked) nameLabel.fontSize = S.nameFontSize; // v43: ロック時はシーン側の文字サイズを尊重
@@ -1527,8 +1531,10 @@ public class MainGame : MonoBehaviour
         card.raycastTarget = false;
         evalCardImg = card; // v62: 場面A/Bの表示切替用
         var ct = card.transform;
-        var title = MkLabel(ct, "✨ 今回の評価 ✨", S.evalTitleFontSize, new Color(0.35f, 0.28f, 0.15f), 0, 10, S.evalCardWidth, 24, TextAnchor.MiddleCenter, "EvalTitle");
+        var title = MkLabel(ct, "✨ 今回の評価 ✨", S.evalTitleFontSize, new Color(0.35f, 0.28f, 0.15f), 12, 14, S.evalCardWidth - 24f, 28, TextAnchor.MiddleCenter, "EvalTitle");
         title.raycastTarget = false;
+        // v71: 見出しがカード上端に張り付いて見づらかったため少し下げ、位置を確定させる。
+        SetRectForce(title.rectTransform, 12, 14, S.evalCardWidth - 24f, 28);
         MkEvalRow(ct, "♥ 好感度", 42, "EvalAffLabel", "EvalAffValue", out evalAffValue); // v56: ラベルと数値を分離
         MkEvalRow(ct, "😊 面白さ", 70, "EvalFunLabel", "EvalFunValue", out evalFunValue);
         MkEvalRow(ct, "🤝 信頼度", 98, "EvalTrustLabel", "EvalTrustValue", out evalTrustValue);
@@ -1584,7 +1590,10 @@ public class MainGame : MonoBehaviour
         var qPanel = MkPanel(at, PanelCol(S.bubblePanelColorOverride, S.bubblePanelColor, S.bubbleLocked, new Color(0.98f, 0.96f, 0.90f, 0.97f)), 16, bandTop, S.referenceWidth - 32, 44, "QuestionPanel");
         qPanel.raycastTarget = false;
         questionPanelImg = qPanel;
-        questionLabel = MkLabel(at, "", 17, S.textColor, 32, bandTop + 6, S.referenceWidth - 64, 34, TextAnchor.UpperLeft, "QuestionLabel");
+        questionLabel = MkLabel(at, "", 17, S.textColor, 40, bandTop + 11, S.referenceWidth - 80, 28, TextAnchor.UpperLeft, "QuestionLabel");
+        // v71: 文字が枠の上端・左端に張り付いて見切れていたため、少し下・右へ寄せて
+        // シーン再利用時も位置を確定させる（枠自体は変えない）。
+        SetRectForce(questionLabel.rectTransform, 40, bandTop + 11, S.referenceWidth - 80, 28);
         questionLabel.resizeTextForBestFit = false;
         questionLabel.raycastTarget = false;
         // 旧「あなたの発言」見出しは場面Bでは質問行が代わりになるため消す
@@ -2044,8 +2053,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v70 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v70 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v71 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v71 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -3364,8 +3373,8 @@ public class MainGame : MonoBehaviour
         if (questionLabel != null)
         {
             string qtext = J.GetStr(currentChar, "name") + "「" + J.GetStr(q, "text") + "」";
-            questionLabel.fontSize = FitFontForBox(qtext, 17, 12, S.referenceWidth - 64, 34f);
-            questionLabel.text = WrapText(qtext, questionLabel.fontSize, S.referenceWidth - 64);
+            questionLabel.fontSize = FitFontForBox(qtext, 17, 12, S.referenceWidth - 80, 28f);
+            questionLabel.text = WrapText(qtext, questionLabel.fontSize, S.referenceWidth - 80);
         }
         if (hintLabel != null) hintLabel.text = "ⓘ 単語を選んで、自由に文章を作りましょう！";
         personalityLabel.gameObject.SetActive(false);
