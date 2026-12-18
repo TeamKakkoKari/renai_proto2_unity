@@ -2008,8 +2008,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v65 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v65 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v66 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v66 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -2173,22 +2173,77 @@ public class MainGame : MonoBehaviour
         foreach (var e in edges) e.color = edge;
     }
 
+    // v66: ホバーでプレートが「ぎゅんっ」と大きくなるアニメーション。
+    // 一度少し行き過ぎて（1.14倍）から 1.08倍に落ち着く。外すと元の大きさへ戻る。
+    private System.Collections.IEnumerator AnimateMapZoneScale(Image glow, Image plate, bool on)
+    {
+        float start = plate.rectTransform.localScale.x;
+        float duration = on ? 0.22f : 0.18f;
+        float t = 0f;
+        while (t < duration)
+        {
+            t += Time.unscaledDeltaTime;
+            float u = Mathf.Clamp01(t / duration);
+            float scale;
+            if (on)
+            {
+                // 前半で一気に膨らみ、後半で少し戻って落ち着く
+                float peak = 1.14f, settle = 1.08f;
+                if (u < 0.55f)
+                {
+                    float k = u / 0.55f;
+                    k = 1f - (1f - k) * (1f - k); // easeOut
+                    scale = Mathf.Lerp(start, peak, k);
+                }
+                else
+                {
+                    float k = (u - 0.55f) / 0.45f;
+                    k = k * k * (3f - 2f * k); // smoothstep
+                    scale = Mathf.Lerp(peak, settle, k);
+                }
+            }
+            else
+            {
+                float k = 1f - (1f - u) * (1f - u); // easeOut
+                scale = Mathf.Lerp(start, 1f, k);
+            }
+            plate.rectTransform.localScale = new Vector3(scale, scale, 1f);
+            float glowScale = 1f + (scale - 1f) * 1.15f;
+            glow.rectTransform.localScale = new Vector3(glowScale, glowScale, 1f);
+            yield return null;
+        }
+        float finalScale = on ? 1.08f : 1f;
+        plate.rectTransform.localScale = new Vector3(finalScale, finalScale, 1f);
+        float finalGlow = 1f + (finalScale - 1f) * 1.15f;
+        glow.rectTransform.localScale = new Vector3(finalGlow, finalGlow, 1f);
+    }
+
     private void AddMapZoneHover(GameObject go, Image glow, Image plate, List<Image> edges,
         Color accent, Color plateBase, Dictionary<string, object> stage, Dictionary<string, object> ch)
     {
         var trigger = GetOrAdd<EventTrigger>(go);
         trigger.triggers.Clear();
+        Coroutine scaleAnim = null;
         var enter = new EventTrigger.Entry();
         enter.eventID = EventTriggerType.PointerEnter;
         enter.callback.AddListener(delegate
         {
             if (mapInfoLabel != null) mapInfoLabel.text = StageDesc(stage, ch);
             SetMapZoneHighlight(glow, plate, edges, accent, plateBase, true);
+            glow.transform.SetAsLastSibling();
+            plate.transform.SetAsLastSibling();
+            if (scaleAnim != null) StopCoroutine(scaleAnim);
+            scaleAnim = StartCoroutine(AnimateMapZoneScale(glow, plate, true));
         });
         trigger.triggers.Add(enter);
         var exit = new EventTrigger.Entry();
         exit.eventID = EventTriggerType.PointerExit;
-        exit.callback.AddListener(delegate { SetMapZoneHighlight(glow, plate, edges, accent, plateBase, false); });
+        exit.callback.AddListener(delegate
+        {
+            SetMapZoneHighlight(glow, plate, edges, accent, plateBase, false);
+            if (scaleAnim != null) StopCoroutine(scaleAnim);
+            scaleAnim = StartCoroutine(AnimateMapZoneScale(glow, plate, false));
+        });
         trigger.triggers.Add(exit);
     }
 
