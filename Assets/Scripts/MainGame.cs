@@ -156,6 +156,26 @@ public class MainGame : MonoBehaviour
     private static readonly bool ConversationFocus = true;
     private RawImage focusGradient;
     private RawImage focusThoughtBubble;
+    // 会話システム試作（2026-12-18）: 浮かぶ言葉＋枠なしプレイヤーセリフ＋
+    // スクロールキーで助詞変更＋気分／警戒／興味による距離・表情・心の声の変化。
+    private Text focusPlayerName;
+    private Text focusPlayerLine;
+    private Button focusSpeakButton;
+    private readonly List<Button> focusWordButtons = new List<Button>();
+    private readonly List<string> focusWordTexts = new List<string>();
+    private Text focusScrollPrev;
+    private Text focusScrollCur;
+    private Text focusScrollNext;
+    private Text focusScrollUp;
+    private Text focusScrollDown;
+    private readonly Dictionary<string, int> charMood = new Dictionary<string, int>();
+    private readonly Dictionary<string, int> charGuard = new Dictionary<string, int>();
+    private readonly Dictionary<string, int> charInterest = new Dictionary<string, int>();
+    private int apologyStreak = 0;
+    private string pendingReactionText = "";
+    private string pendingReactionExpr = "default";
+    private string pendingReactionThought = "";
+    private static readonly string[] FocusParticles = { "は", "が", "を", "に", "も", "" };
     private Image sentenceBgImg;
     private Image sayPanelImg;
     private RectTransform chipsGroup;
@@ -404,6 +424,14 @@ public class MainGame : MonoBehaviour
                     foreach (var kv in fd) fun[kv.Key] = J.GetInt(fd, kv.Key);
                     var td = J.GetDict(root, "trust");
                     foreach (var kv in td) trust[kv.Key] = J.GetInt(td, kv.Key);
+                    var sd = J.GetDict(root, "state");
+                    foreach (var kv in sd)
+                    {
+                        var sv = J.GetDict(sd, kv.Key);
+                        charMood[kv.Key] = J.GetInt(sv, "mood");
+                        charGuard[kv.Key] = J.GetInt(sv, "guard", 55);
+                        charInterest[kv.Key] = J.GetInt(sv, "interest", 50);
+                    }
                     foreach (var fo in J.GetList(root, "favorites")) favoriteWords.Add(J.Str(fo));
                     var rd = J.GetDict(root, "route");
                     foreach (var kv in rd)
@@ -477,10 +505,18 @@ public class MainGame : MonoBehaviour
                 foreach (var tg in J.List(J.Get(lw, "tags"))) lt2.Add("\"" + J.Str(tg) + "\"");
                 lp.Add("{\"text\":\"" + J.GetStr(lw, "text") + "\",\"category\":\"" + J.GetStr(lw, "category") + "\",\"tags\":[" + string.Join(",", lt2) + "]}");
             }
+            var stp = new List<string>();
+            var stkeys = new HashSet<string>();
+            foreach (var k in charMood.Keys) stkeys.Add(k);
+            foreach (var k in charGuard.Keys) stkeys.Add(k);
+            foreach (var k in charInterest.Keys) stkeys.Add(k);
+            foreach (var k in stkeys)
+                stp.Add("\"" + k + "\":{\"mood\":" + MoodOf(k) + ",\"guard\":" + GuardOf(k) + ",\"interest\":" + InterestOf(k) + "}");
             File.WriteAllText(SavePath,
                 "{\"affection\":{" + string.Join(",", ap)
                 + "},\"fun\":{" + string.Join(",", fp)
                 + "},\"trust\":{" + string.Join(",", tp)
+                + "},\"state\":{" + string.Join(",", stp)
                 + "},\"favorites\":[" + string.Join(",", fv) + "],\"route\":{" + string.Join(",", rp) + "},\"learned\":[" + string.Join(",", lp) + "]}}");
         }
         catch (Exception) { /*保存に失敗してもゲームは続行*/ }
@@ -502,6 +538,24 @@ public class MainGame : MonoBehaviour
     {
         int v;
         return trust.TryGetValue(cid, out v) ? v : 0;
+    }
+
+    private int MoodOf(string cid)
+    {
+        int v;
+        return charMood.TryGetValue(cid, out v) ? v : 0;
+    }
+
+    private int GuardOf(string cid)
+    {
+        int v;
+        return charGuard.TryGetValue(cid, out v) ? v : 55;
+    }
+
+    private int InterestOf(string cid)
+    {
+        int v;
+        return charInterest.TryGetValue(cid, out v) ? v : 50;
     }
 
     // ---------- UI部品ヘルパー ----------
@@ -1739,6 +1793,51 @@ public class MainGame : MonoBehaviour
         focusThoughtBubble.raycastTarget = false;
         SetRectForce(focusThoughtBubble.rectTransform, 734, 42, 460, 170);
         focusThoughtBubble.gameObject.SetActive(false);
+        // プレイヤーのセリフ（枠なし・名前は青で区別）
+        focusPlayerName = MkLabel(root, "あなた", 24, new Color(0.67f, 0.82f, 0.96f),
+            176, 492, 300, 34, TextAnchor.UpperLeft, "FocusPlayerName");
+        AddOutline(focusPlayerName, new Color(0.06f, 0.09f, 0.13f, 0.95f), 1.5f);
+        focusPlayerLine = MkLabel(root, "", 31, Color.white,
+            64, 600, 980, 44, TextAnchor.UpperLeft, "FocusPlayerLine");
+        AddOutline(focusPlayerLine, new Color(0.06f, 0.09f, 0.13f, 0.95f), 2f);
+        focusPlayerName.gameObject.SetActive(false);
+        focusPlayerLine.gameObject.SetActive(false);
+        // 浮かぶ言葉（5個）。位置は右側に散らす（完成イラストの配置）
+        float[][] slots = {
+            new float[] { 800, 286 }, new float[] { 968, 348 }, new float[] { 716, 404 },
+            new float[] { 896, 452 }, new float[] { 1064, 262 } };
+        for (int i = 0; i < slots.Length; i++)
+        {
+            int idx = i;
+            var b = MkButton(root, "", 22, slots[i][0], slots[i][1], 168, 46,
+                () => OnFocusWord(idx), "FocusWord" + i);
+            b.GetComponent<Image>().color = new Color(1f, 0.99f, 0.96f, 0.94f);
+            var cap = b.GetComponentInChildren<Text>();
+            if (cap != null) cap.color = new Color(0.20f, 0.17f, 0.14f);
+            b.gameObject.SetActive(false);
+            focusWordButtons.Add(b);
+            focusWordTexts.Add("");
+        }
+        // スクロールキー（助詞の真上に小さく。枠なし、選択は文字色と大きさだけ）
+        focusScrollUp = MkLabel(root, "▲", 13, new Color(1f, 0.94f, 0.80f),
+            0, 0, 40, 20, TextAnchor.MiddleCenter, "FocusScrollUp");
+        focusScrollPrev = MkLabel(root, "", 19, new Color(1f, 0.97f, 0.92f, 0.85f),
+            0, 0, 80, 26, TextAnchor.MiddleCenter, "FocusScrollPrev");
+        focusScrollCur = MkLabel(root, "", 26, new Color(1f, 0.84f, 0.47f),
+            0, 0, 80, 32, TextAnchor.MiddleCenter, "FocusScrollCur");
+        focusScrollNext = MkLabel(root, "", 19, new Color(1f, 0.97f, 0.92f, 0.85f),
+            0, 0, 80, 26, TextAnchor.MiddleCenter, "FocusScrollNext");
+        focusScrollDown = MkLabel(root, "▼", 13, new Color(1f, 0.94f, 0.80f),
+            0, 0, 40, 20, TextAnchor.MiddleCenter, "FocusScrollDown");
+        foreach (var t in new[] { focusScrollUp, focusScrollPrev, focusScrollCur, focusScrollNext, focusScrollDown })
+        {
+            AddOutline(t, new Color(0.12f, 0.10f, 0.08f, 0.9f), 1.5f);
+            t.gameObject.SetActive(false);
+        }
+        focusSpeakButton = MkButton(root, "発言する", 23, 1058, 640, 168, 52,
+            () => OnFocusSpeak(), "FocusSpeakButton");
+        focusSpeakButton.GetComponent<Image>().color = new Color(0.34f, 0.55f, 0.38f, 1f);
+        focusSpeakButton.gameObject.SetActive(false);
     }
 
     // 枠なしセリフ（画面下・太字・縁取り）と心の声バブルの配置。
@@ -1765,13 +1864,16 @@ public class MainGame : MonoBehaviour
         if (focusGradient != null) focusGradient.gameObject.SetActive(showFocus);
         dialogueLabel.gameObject.SetActive(showFocus);
         // セリフ: 幅1152・32px基準・最大3行。行数に応じて下端から積む。
+        // 質問中は下段をプレイヤーのセリフに譲り、彼女のセリフは上へ寄せる。
+        bool askMode = phase == "ask";
         string dlg = string.IsNullOrEmpty(fullText) ? (dialogueLabel.text ?? "") : fullText;
         string wrapped;
         int fs, lines;
         FitWrapped(dlg, 32, 22, 1152f, 3, out wrapped, out fs, out lines);
         fullText = wrapped;
         float dlgH = lines * fs * 1.5f;
-        float dlgY = 720f - 24f - dlgH;
+        float dlgY = askMode ? 388f : 720f - 24f - dlgH;
+        if (phase == "player_spoke") dlgY = 720f - 24f - dlgH;
         dialogueLabel.resizeTextForBestFit = false;
         dialogueLabel.fontSize = fs;
         dialogueLabel.color = Color.white;
@@ -1785,7 +1887,8 @@ public class MainGame : MonoBehaviour
         int racePos = nameLabel.text.IndexOf(" (");
         if (racePos > 0) nameLabel.text = nameLabel.text.Substring(0, racePos);
         bool hasName = !string.IsNullOrEmpty(nameLabel.text);
-        nameLabel.gameObject.SetActive(hasName && showFocus);
+        nameLabel.gameObject.SetActive(hasName && showFocus && phase != "player_spoke");
+        if (phase == "player_spoke") dialogueLabel.gameObject.SetActive(false);
         if (hasName)
         {
             nameLabel.resizeTextForBestFit = false;
@@ -1809,6 +1912,114 @@ public class MainGame : MonoBehaviour
             personalityLabel.verticalOverflow = VerticalWrapMode.Overflow;
             SetRectForce(personalityLabel.rectTransform, 852, 80, 308, 92);
         }
+        RefreshFocusAskUi(showFocus);
+    }
+
+    // 質問中だけ浮かぶ言葉・プレイヤーのセリフ・発言ボタン・スクロールキーを出す。
+    // 発言直後（player_spoke）はプレイヤーのセリフだけを残す。
+    private void RefreshFocusAskUi(bool showFocus)
+    {
+        bool ask = showFocus && phase == "ask";
+        bool spoke = showFocus && phase == "player_spoke";
+        if (focusPlayerName != null) focusPlayerName.gameObject.SetActive(ask || spoke);
+        if (focusPlayerLine != null)
+        {
+            focusPlayerLine.gameObject.SetActive(ask || spoke);
+            if (ask || spoke)
+            {
+                focusPlayerLine.transform.SetAsLastSibling();
+                if (focusPlayerName != null) focusPlayerName.transform.SetAsLastSibling();
+            }
+        }
+        if (focusSpeakButton != null)
+        {
+            focusSpeakButton.gameObject.SetActive(ask);
+            if (ask) focusSpeakButton.transform.SetAsLastSibling();
+        }
+        for (int i = 0; i < focusWordButtons.Count; i++)
+        {
+            bool on = ask && i < focusWordTexts.Count && focusWordTexts[i] != "";
+            focusWordButtons[i].gameObject.SetActive(on);
+            if (on) focusWordButtons[i].transform.SetAsLastSibling();
+        }
+        RefreshFocusScrollKey(ask);
+    }
+
+    // 選択中の助詞の真上に、前後の候補を小さく出す（枠なし）。
+    private void RefreshFocusScrollKey(bool ask)
+    {
+        int pi = FocusParticleIndex();
+        bool on = ask && pi >= 0;
+        foreach (var t in new[] { focusScrollUp, focusScrollPrev, focusScrollCur, focusScrollNext, focusScrollDown })
+            if (t != null) t.gameObject.SetActive(on);
+        if (!on) return;
+        string cur = J.GetStr(selected[pi], "text");
+        int ci = Array.IndexOf(FocusParticles, cur);
+        if (ci < 0) ci = 1;
+        float cx = FocusParticleCenterX(pi);
+        focusScrollPrev.text = ci > 0 ? FocusParticleLabel(FocusParticles[ci - 1]) : "";
+        focusScrollCur.text = FocusParticleLabel(cur);
+        focusScrollNext.text = ci < FocusParticles.Length - 1 ? FocusParticleLabel(FocusParticles[ci + 1]) : "";
+        SetRectForce(focusScrollUp.rectTransform, cx - 20, 502, 40, 20);
+        SetRectForce(focusScrollPrev.rectTransform, cx - 40, 522, 80, 26);
+        SetRectForce(focusScrollCur.rectTransform, cx - 40, 548, 80, 32);
+        SetRectForce(focusScrollNext.rectTransform, cx - 40, 578, 80, 26);
+        // 下三角はセリフ行（y600）のすぐ上ではなく候補の下に小さく
+        SetRectForce(focusScrollDown.rectTransform, cx - 20, 580, 40, 20);
+        foreach (var t in new[] { focusScrollUp, focusScrollPrev, focusScrollCur, focusScrollNext, focusScrollDown })
+            t.transform.SetAsLastSibling();
+    }
+
+    private string FocusParticleLabel(string p)
+    {
+        return p == "" ? "（なし）" : p;
+    }
+
+    // selected の中で最後の助詞トークンの位置（スクロール対象）。なければ -1。
+    private int FocusParticleIndex()
+    {
+        for (int i = selected.Count - 1; i >= 0; i--)
+        {
+            var tags = J.List(J.Get(selected[i], "tags"));
+            foreach (var tg in tags) if (J.Str(tg) == "particle") return i;
+            if (J.GetStr(selected[i], "category") == "particle") return i;
+        }
+        return -1;
+    }
+
+    // プレイヤーのセリフ行の中で助詞が占める中心X（設計座標）。
+    private float FocusParticleCenterX(int pi)
+    {
+        float x = 64f + TextWidthPx("「", 31);
+        for (int i = 0; i < selected.Count; i++)
+        {
+            string t = J.GetStr(selected[i], "text");
+            float w = Mathf.Max(TextWidthPx(t, 31), i == pi ? 20f : 0f);
+            if (i == pi) return x + w / 2f;
+            x += TextWidthPx(t, 31);
+        }
+        return x;
+    }
+
+    // プレイヤーのセリフ行を更新する。選択中の助詞だけ文字色を変える（枠なし）。
+    private void RefreshFocusPlayerLine()
+    {
+        if (focusPlayerLine == null) return;
+        int pi = FocusParticleIndex();
+        var sb = new System.Text.StringBuilder();
+        sb.Append("「");
+        for (int i = 0; i < selected.Count; i++)
+        {
+            string t = J.GetStr(selected[i], "text");
+            if (i == pi)
+            {
+                if (t == "") sb.Append("<color=#FFD678>＿</color>");
+                else sb.Append("<color=#FFD678>").Append(t).Append("</color>");
+            }
+            else sb.Append(t);
+        }
+        sb.Append("」");
+        focusPlayerLine.text = sb.ToString();
     }
 
     // 下部グラデーション（枠の代わりに文字を読みやすくする薄い暗幕）
@@ -1877,13 +2088,18 @@ public class MainGame : MonoBehaviour
         if (ConversationFocus)
         {
             // 立ち絵: 左手前に大きく、少し斜め（時計回り4度）。モックFの配置。
+            // 心理的距離: 警戒が高いほど遠く小さく、好感度・信頼が高いほど近く大きく。
             if (portraitBox != null)
             {
+                string dcid = J.GetStr(currentChar, "id");
+                float closeness = Mathf.Clamp01(
+                    0.5f + (AffectionOf(dcid) + TrustOf(dcid)) / 220f - (GuardOf(dcid) - 45) / 160f);
+                float scale = Mathf.Lerp(0.84f, 1.10f, closeness);
                 portraitBox.anchorMin = new Vector2(0.5f, 1);
                 portraitBox.anchorMax = new Vector2(0.5f, 1);
                 portraitBox.pivot = new Vector2(0.5f, 1);
-                portraitBox.anchoredPosition = new Vector2(-140f, -10f);
-                portraitBox.sizeDelta = new Vector2(1110f, 1480f);
+                portraitBox.anchoredPosition = new Vector2(Mathf.Lerp(-230f, -90f, closeness), -10f);
+                portraitBox.sizeDelta = new Vector2(1110f * scale, 1480f * scale);
             }
             if (portraitImg != null)
                 portraitImg.rectTransform.localEulerAngles = new Vector3(0f, 0f, -4f);
@@ -2447,6 +2663,15 @@ public class MainGame : MonoBehaviour
     private void StartStory()
     {
         string cid = J.GetStr(currentChar, "id");
+        if (ConversationFocus && cid != "")
+        {
+            // 場面開始時: 気分が少し揺れ、警戒は基準（45）へ少し戻る（時間を置く修復）。
+            charMood[cid] = Mathf.Clamp(MoodOf(cid) + rng.Next(-12, 13), -50, 50);
+            int g = GuardOf(cid);
+            charGuard[cid] = g + (int)Math.Round((45 - g) * 0.2f);
+            charInterest[cid] = Mathf.Clamp(InterestOf(cid) + rng.Next(-6, 7), 0, 100);
+            SaveAffection();
+        }
         // 好感度対策: 物語の始まり（周回・入場時）に、冷めた気持ちは時間経過で少し回復する
         int aff = AffectionOf(cid);
         if (aff < 0)
@@ -2717,21 +2942,8 @@ public class MainGame : MonoBehaviour
     // フェーズの beats を使い切ったときの判定と遷移
     private void PhaseEnd()
     {
-        if (ConversationFocus)
-        {
-            // 発言による好感度・信頼度・フラグの変化がないため、章の判定は行わず
-            // 次の章へ進む。最終章のあとは結婚エンディング（通常版）へ。
-            string fcid = J.GetStr(currentChar, "id");
-            var fphases = J.GetList(J.GetDict(stories, fcid), "phases");
-            string fnext = J.GetStr(currentPhase, "next");
-            if (fnext != "")
-            {
-                var fnp = PhaseById(fphases, fnext);
-                if (fnp.Count > 0) { SaveAffection(); StartPhase(fnp); return; }
-            }
-            FinishRoute("marriage");
-            return;
-        }
+        // 会話システム試作でも発言で好感度・信頼度・フラグが動くため、
+        // 章の判定は通常版と同じに行う。
         string cid = J.GetStr(currentChar, "id");
         // 好感度が下限まで下がっていたら、章の判定より先に別れ（攻略失敗）で区切る。
         // マイナスのまま章をループし続けて先に進めなくなる状態を防ぐため。
@@ -2884,6 +3096,7 @@ public class MainGame : MonoBehaviour
 
     private void OnNext()
     {
+        if (phase == "player_spoke") { ShowFocusReaction(); return; }
         if (phase == "ask") return;
         if (phase == "route_ending") { ShowResult(); return; }
         if (teachScreen != null && teachScreen.activeSelf) return;
@@ -2925,6 +3138,13 @@ public class MainGame : MonoBehaviour
             if (EventSystem.current == null || EventSystem.current.currentSelectedGameObject == null)
                 OnClickAdvance();
         }
+        if (ConversationFocus && phase == "ask" && screen == "game")
+        {
+            float scroll = Input.mouseScrollDelta.y;
+            if (scroll > 0.01f) CycleFocusParticle(-1);
+            else if (scroll < -0.01f) CycleFocusParticle(1);
+            return; // 集中モードではタイマーを出さず、時間切れもない
+        }
         if (phase != "ask" || screen != "game") return;
         timeLeft -= Time.deltaTime;
         if (timeLeft <= 0f)
@@ -2959,14 +3179,19 @@ public class MainGame : MonoBehaviour
     {
         if (ConversationFocus)
         {
-            // 単語機能が非表示の間は、質問もセリフとして表示し、
-            // クリック（またはEnter/Space）で次の場面へ進む。評価は行わない。
-            phase = "story";
+            // 会話システム試作: 質問はセリフとして出し、浮かぶ言葉と
+            // プレイヤーのセリフ（枠なし）で答える。タイマーは出さない。
+            phase = "ask";
             activeQuestion = q;
+            selected.Clear();
+            apologyStreak = 0;
             SetSpeaker(true);
-            personalityLabel.text = "（どう答えるかな…）"; // 心の声（仮文。本データは未整備）
+            personalityLabel.text = FocusInnerVoice("ask");
             ShowDialogue("「" + J.GetStr(q, "text") + "」", J.GetStr(currentChar, "name"));
             if (nextButton != null) nextButton.gameObject.SetActive(false);
+            BuildFocusFloatingWords(q);
+            RefreshFocusPlayerLine();
+            ApplyBandLayout();
             return;
         }
         phase = "ask";
@@ -3488,6 +3713,229 @@ public class MainGame : MonoBehaviour
         RefreshSentence();
     }
 
+    // ---------- 会話システム試作（2026-12-18） ----------
+    // 浮かぶ言葉: 質問の話題・彼女の好きな話題に合う内容語を中心に5個。
+    // 警戒が高いときは「ごめん」を混ぜ、修復の入口を見せる。
+    private void BuildFocusFloatingWords(Dictionary<string, object> q)
+    {
+        var offered = OfferedWords(q);
+        var cands = new List<Dictionary<string, object>>();
+        foreach (var w in offered.Values)
+        {
+            string cat = J.GetStr(w, "category");
+            if (cat == "connect" || cat == "ending") continue; // 助詞・語尾は浮かべない
+            cands.Add(w);
+        }
+        Shuffle(cands);
+        // 話題タグ・好きな話題に合う語を前に寄せる
+        var wantTags = new HashSet<string>();
+        foreach (var tag in J.List(J.Get(currentChar, "liked_tags"))) wantTags.Add(J.Str(tag));
+        foreach (var tag in J.List(J.Get(q, "topic_tags"))) wantTags.Add(J.Str(tag));
+        cands.Sort((a, b) => FocusWordScore(b, wantTags).CompareTo(FocusWordScore(a, wantTags)));
+        var picked = new List<string>();
+        string cid = J.GetStr(currentChar, "id");
+        if (GuardOf(cid) >= 65) picked.Add("ごめん");
+        foreach (var w in cands)
+        {
+            if (picked.Count >= 5) break;
+            string t = J.GetStr(w, "text");
+            if (!picked.Contains(t)) picked.Add(t);
+        }
+        // 語尾は最後の1枠で選べるようにする（言い方の印象を選ぶ楽しみ）
+        if (picked.Count >= 5) picked[4] = MoodOf(cid) >= 10 ? "ですね" : "です";
+        else picked.Add("です");
+        for (int i = 0; i < focusWordButtons.Count; i++)
+        {
+            string t = i < picked.Count ? picked[i] : "";
+            focusWordTexts[i] = t;
+            var cap = focusWordButtons[i].GetComponentInChildren<Text>();
+            if (cap != null) cap.text = t;
+        }
+    }
+
+    private int FocusWordScore(Dictionary<string, object> w, HashSet<string> wantTags)
+    {
+        int score = 0;
+        foreach (var tag in J.List(J.Get(w, "tags")))
+            if (wantTags.Contains(J.Str(tag))) score += 2;
+        if (J.StrList(J.Get(currentChar, "liked_words")).Contains(J.GetStr(w, "text"))) score += 3;
+        return score;
+    }
+
+    private Dictionary<string, object> FocusWordToken(string text)
+    {
+        Dictionary<string, object> w;
+        if (wordsByText.TryGetValue(text, out w)) return w;
+        var nw = new Dictionary<string, object>();
+        nw["text"] = text;
+        nw["category"] = text == "ごめん" ? "emotion" : "target";
+        nw["tags"] = new List<object>();
+        return nw;
+    }
+
+    // 浮かぶ言葉を選ぶ: セリフに入り、内容語の直後には助詞（が）が自動で付く。
+    // 助詞はスクロールキーで付け替え・削除できる。選んだ言葉は関連語と入れ替わる。
+    private void OnFocusWord(int idx)
+    {
+        if (phase != "ask" || idx < 0 || idx >= focusWordTexts.Count) return;
+        string text = focusWordTexts[idx];
+        if (text == "") return;
+        var token = FocusWordToken(text);
+        selected.Add(token);
+        string cat = J.GetStr(token, "category");
+        bool needsParticle = cat == "target" || cat == "emotion";
+        if (needsParticle)
+        {
+            var p = new Dictionary<string, object>(FocusWordToken("が"));
+            selected.Add(p);
+        }
+        // 組み立て中の手応え: 好きな言葉で表情が緩み、嫌いな言葉で曇る
+        if (J.StrList(J.Get(currentChar, "liked_words")).Contains(text)) SetExpression("joy");
+        else if (J.StrList(J.Get(currentChar, "disliked_words")).Contains(text)) SetExpression("sad");
+        // 選んだ枠は別の言葉と入れ替える（連想で文が育つ感覚）
+        var offered = OfferedWords(activeQuestion);
+        var pool = new List<string>();
+        foreach (var w in offered.Values)
+        {
+            string c = J.GetStr(w, "category");
+            if (c == "connect" || c == "ending") continue;
+            string t = J.GetStr(w, "text");
+            if (!focusWordTexts.Contains(t)) pool.Add(t);
+        }
+        Shuffle(pool);
+        focusWordTexts[idx] = pool.Count > 0 ? pool[0] : "";
+        var cap = focusWordButtons[idx].GetComponentInChildren<Text>();
+        if (cap != null) cap.text = focusWordTexts[idx];
+        RefreshFocusPlayerLine();
+        LayoutBubble();
+    }
+
+    // スクロールキー: 選択中の助詞を は→が→を→に→も→（なし） の順で回す。
+    private void CycleFocusParticle(int dir)
+    {
+        int pi = FocusParticleIndex();
+        if (pi < 0) return;
+        string cur = J.GetStr(selected[pi], "text");
+        int ci = Array.IndexOf(FocusParticles, cur);
+        if (ci < 0) ci = 1;
+        int ni = ci + dir;
+        if (ni < 0) ni = FocusParticles.Length - 1;
+        if (ni >= FocusParticles.Length) ni = 0;
+        string next = FocusParticles[ni];
+        var token = new Dictionary<string, object>();
+        token["text"] = next;
+        token["category"] = "connect";
+        token["tags"] = new List<object> { "particle" };
+        selected[pi] = token;
+        RefreshFocusPlayerLine();
+        LayoutBubble();
+    }
+
+    private void OnFocusSpeak()
+    {
+        if (phase != "ask") return;
+        // （なし）の助詞トークンは評価前に取り除く
+        selected.RemoveAll(t => J.GetStr(t, "text") == "");
+        if (selected.Count == 0)
+        {
+            // 無言も選択肢: 沈黙として評価する（タイマーはない）
+            DoSpeak(false);
+            return;
+        }
+        DoSpeak(false);
+    }
+
+    // 発言直後のクリックで彼女の反応を出す。
+    private void ShowFocusReaction()
+    {
+        phase = "reaction";
+        SetExpression(pendingReactionExpr);
+        personalityLabel.text = pendingReactionThought;
+        ShowStoryBox();
+        SetSpeaker(true);
+        ShowDialogue("「" + pendingReactionText + "」", J.GetStr(currentChar, "name"));
+        selected.Clear();
+        if (nextButton != null) nextButton.gameObject.SetActive(false);
+        ApplyBandLayout();
+        LayoutBubble();
+        RefreshCharPanel();
+    }
+
+    private string FocusReactionExpression(string key, string rkey)
+    {
+        if (rkey == "confused" || rkey == "offtopic" || rkey == "clarify") return "neutral";
+        if (rkey == "absurd" || rkey == "brief") return "joy";
+        if (rkey == "minimal") return "neutral";
+        if (key == "great") return "fun";
+        if (key == "good") return "joy";
+        if (key == "bad") return "sad";
+        if (key == "terrible") return "angry";
+        return "default";
+    }
+
+    // 状態更新: 1回で態度が一変しない幅。謝罪は警戒を下げるが連発は効かなくなる。
+    private void UpdateFocusState(string cid, string key, string rkey, int delta)
+    {
+        int mood = MoodOf(cid);
+        int guard = GuardOf(cid);
+        int interest = InterestOf(cid);
+        bool apologized = false;
+        foreach (var t in selected)
+        {
+            string tx = J.GetStr(t, "text");
+            if (tx == "ごめん" || tx == "ごめんなさい" || tx == "すみません") apologized = true;
+        }
+        if (apologized)
+        {
+            apologyStreak++;
+            int relief = apologyStreak == 1 ? 14 : apologyStreak == 2 ? 7 : 2;
+            guard -= relief;
+            mood += 4;
+        }
+        else apologyStreak = 0;
+        if (key == "great") { mood += 10; guard -= 8; interest += 8; }
+        else if (key == "good") { mood += 6; guard -= 5; interest += 5; }
+        else if (key == "bad") { mood -= 8; guard += 10; interest -= 3; }
+        else if (key == "terrible") { mood -= 14; guard += 18; interest -= 6; }
+        else if (rkey == "absurd") { mood += 5; interest += 10; }
+        else if (rkey == "confused" || rkey == "clarify") { guard += 3; interest += 2; }
+        else if (rkey == "offtopic") { interest -= 6; guard += 2; }
+        else if (rkey == "minimal") { guard -= 2; interest -= 4; }
+        charMood[cid] = Mathf.Clamp(mood, -50, 50);
+        charGuard[cid] = Mathf.Clamp(guard, 0, 100);
+        charInterest[cid] = Mathf.Clamp(interest, 0, 100);
+        SaveAffection();
+    }
+
+    // 心の声: 状態と反応で文体が変わる。警戒が高いと閉ざされ、
+    // 関係が深まると本音に近づく。数値の代わりの手がかり。
+    private string FocusInnerVoice(string kind)
+    {
+        string cid = J.GetStr(currentChar, "id");
+        int guard = GuardOf(cid);
+        int mood = MoodOf(cid);
+        int aff = AffectionOf(cid);
+        if (kind == "ask")
+        {
+            if (guard >= 75) return "（……）";
+            if (guard >= 60) return "（何を考えているのか分からない…）";
+            if (aff >= 40) return "（この人になら、話してもいいかな…）";
+            if (mood >= 15) return "（今日はいい気分。何て答えてくれるかな）";
+            if (mood <= -15) return "（今日は少し疲れてる…）";
+            return "（どう答えるかな…）";
+        }
+        if (kind == "great" || kind == "good")
+            return aff >= 40 ? "（もっと一緒にいたいな…）" : "（この人、悪い人じゃなさそう…）";
+        if (kind == "bad" || kind == "terrible")
+            return guard >= 70 ? "（やっぱり、そういう人なんだ…）" : "（そんなこと、言わないでほしかった…）";
+        if (kind == "absurd") return "（えっ…？ ふふ、変な人）";
+        if (kind == "confused" || kind == "clarify") return "（どういう意味だろう…）";
+        if (kind == "offtopic") return "（話がずれてる…？）";
+        if (kind == "minimal") return "（何か言ってくれるかな…）";
+        if (kind == "brief") return "（短いけど、伝わった）";
+        return "（……）";
+    }
+
     private void DoSpeak(bool isTimeout)
     {
         if (phase != "ask") return;
@@ -3547,6 +3995,22 @@ public class MainGame : MonoBehaviour
         }
         var reactions = J.GetList(J.GetDict(currentChar, "reactions"), rkey);
         string reaction = reactions.Count > 0 ? J.Str(reactions[turnCount % reactions.Count], "……") : "……";
+        if (ConversationFocus)
+        {
+            // 状態（気分・警戒・興味）を更新し、まずプレイヤーのセリフだけを見せる。
+            // 彼女の反応は次のクリックで出す（会話の往復として見せるため）。
+            UpdateFocusState(cid, key, rkey, delta);
+            pendingReactionText = reaction;
+            pendingReactionExpr = FocusReactionExpression(key, rkey);
+            pendingReactionThought = FocusInnerVoice(rkey);
+            phase = "player_spoke";
+            LogLine("評価", "好感度 " + FormatStatChange(affBefore, AffectionOf(cid))
+                + " ｜ 気分 " + MoodOf(cid) + " 警戒 " + GuardOf(cid) + " 興味 " + InterestOf(cid)
+                + " ｜ 解析: " + ana.Summary());
+            ApplyBandLayout();
+            LayoutBubble();
+            return;
+        }
         ShowStoryBox();
         SetSpeaker(true);
         ShowDialogue("「" + reaction + "」", J.GetStr(currentChar, "name"));
