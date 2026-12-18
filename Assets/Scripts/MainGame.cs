@@ -1961,9 +1961,11 @@ public class MainGame : MonoBehaviour
         SetRectForce(dialogueLabel.rectTransform, 64, dlgY, dlgW, dlgH);
         if (focusHerShadow != null)
         {
-            bool showHer = showFocus && phase != "player_spoke";
+            // 単語入力中（質問中）は彼女のセリフに影を付けない
+            bool showHer = showFocus && phase != "player_spoke" && phase != "ask";
             focusHerShadow.gameObject.SetActive(showHer);
-            SetRectForce(focusHerShadow.rectTransform, 44, dlgY - 48, dlgW + 40, dlgH + 72);
+            float herShadowH = Mathf.Min(dlgH + 72, 472 - (dlgY - 48));
+            SetRectForce(focusHerShadow.rectTransform, 44, dlgY - 48, dlgW + 40, Mathf.Max(herShadowH, 40));
             focusHerShadow.transform.SetSiblingIndex(dialogueLabel.transform.GetSiblingIndex());
             nameLabel.transform.SetAsLastSibling();
             dialogueLabel.transform.SetAsLastSibling();
