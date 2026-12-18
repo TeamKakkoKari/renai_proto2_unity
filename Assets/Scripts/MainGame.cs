@@ -2008,8 +2008,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v64 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v64 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v65 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v65 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -2070,7 +2070,7 @@ public class MainGame : MonoBehaviour
 
     private string StageDesc(Dictionary<string, object> s, Dictionary<string, object> ch)
     {
-        string desc = J.GetStr(s, "name") + "：" + J.GetStr(s, "description") + "\n登場キャラ: " + J.GetStr(ch, "name") + "（" + J.GetStr(ch, "personality") + "）";
+        string desc = J.GetStr(s, "name") + "：" + J.GetStr(s, "description") + "\nクリックすると、この場所へ移動します。";
         string cid = J.GetStr(ch, "id");
         var phases = J.GetList(J.GetDict(stories, cid), "phases");
         if (phases.Count > 0)
@@ -2101,44 +2101,404 @@ public class MainGame : MonoBehaviour
         return new Vector2((0.5f + bp[0] / hCov) * 1280f, (0.5f - bp[1] / MapOrtho) * 720f);
     }
 
+    // v65: 新しいワールドマップ絵（world_map_fantasy.jpg）の地域位置に合わせた
+    // 名前プレートの中心（1280x720 設計座標）。未知のステージは従来の計算位置を使う。
+    private Vector2 MapPlateCenter(string stageId)
+    {
+        switch (stageId)
+        {
+            case "forest": return new Vector2(300f, 205f);
+            case "mine": return new Vector2(965f, 220f);
+            case "mystic_forest": return new Vector2(250f, 510f);
+            case "savanna": return new Vector2(640f, 560f);
+            case "city": return new Vector2(1015f, 505f);
+            default: return RegionCenter(stageId);
+        }
+    }
+
+    // 背景マップは画面中央基準で敷かれるため、プレートと当たり判定も中央基準にする。
+    // 画面比率が16:9からずれても、絵の地域とプレートの位置関係が保たれる。
+    private void SetRectCenter(RectTransform rt, Vector2 center, float w, float h)
+    {
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(center.x - 640f, 360f - center.y);
+        rt.sizeDelta = new Vector2(w, h);
+    }
+
+    // シーン生成済みの部品を再利用する場合、MkLabel / MkPanel は文字・色・位置を
+    // 上書きしない。マップ画面は新しい見た目を確実に出すため、ここで明示的に整える。
+    private void StyleMapLabel(Text t, string text, int size, Color color,
+        float x, float y, float w, float h, TextAnchor anchor)
+    {
+        t.text = text;
+        t.font = jpFont;
+        t.fontSize = size;
+        t.color = color;
+        t.alignment = anchor;
+        t.horizontalOverflow = HorizontalWrapMode.Wrap;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        t.raycastTarget = false;
+        SetRect(t.rectTransform, x, y, w, h);
+    }
+
+    private void StyleMapPanel(Image img, Color color, float x, float y, float w, float h, Sprite sprite)
+    {
+        img.sprite = sprite;
+        img.type = Image.Type.Sliced;
+        img.color = color;
+        img.raycastTarget = false;
+        SetRect(img.rectTransform, x, y, w, h);
+    }
+
+    private Image AddMapFrameEdge(Transform parent, string objName,
+        float x, float y, float w, float h, Color color)
+    {
+        var go = FindOrNew(parent, objName);
+        var img = GetOrAdd<Image>(go);
+        img.sprite = null;
+        img.color = color;
+        img.raycastTarget = false;
+        SetRect(img.rectTransform, x, y, w, h);
+        return img;
+    }
+
+    private void SetMapZoneHighlight(Image glow, Image plate, List<Image> edges, Color accent, Color plateBase, bool on)
+    {
+        glow.color = new Color(accent.r, accent.g, accent.b, on ? 0.42f : 0.16f);
+        plate.color = new Color(plateBase.r, plateBase.g, plateBase.b, on ? 0.78f : 0.67f);
+        Color edge = Color.Lerp(accent, Color.white, on ? 0.35f : 0.15f);
+        edge.a = on ? 1f : 0.85f;
+        foreach (var e in edges) e.color = edge;
+    }
+
+    private void AddMapZoneHover(GameObject go, Image glow, Image plate, List<Image> edges,
+        Color accent, Color plateBase, Dictionary<string, object> stage, Dictionary<string, object> ch)
+    {
+        var trigger = GetOrAdd<EventTrigger>(go);
+        trigger.triggers.Clear();
+        var enter = new EventTrigger.Entry();
+        enter.eventID = EventTriggerType.PointerEnter;
+        enter.callback.AddListener(delegate
+        {
+            if (mapInfoLabel != null) mapInfoLabel.text = StageDesc(stage, ch);
+            SetMapZoneHighlight(glow, plate, edges, accent, plateBase, true);
+        });
+        trigger.triggers.Add(enter);
+        var exit = new EventTrigger.Entry();
+        exit.eventID = EventTriggerType.PointerExit;
+        exit.callback.AddListener(delegate { SetMapZoneHighlight(glow, plate, edges, accent, plateBase, false); });
+        trigger.triggers.Add(exit);
+    }
+
+    // 小さい装飾部品（円・ダイヤ・花びら等）をプレート内座標で置く。
+    private Image AddMapDecor(Transform parent, string objName, float cx, float cy,
+        float w, float h, Color color, float rotation = 0f, bool rounded = true)
+    {
+        var go = FindOrNew(parent, objName);
+        go.SetActive(true);
+        var img = GetOrAdd<Image>(go);
+        img.sprite = rounded ? RoundedSprite() : null;
+        img.type = Image.Type.Sliced;
+        img.color = color;
+        img.raycastTarget = false;
+        SetRect(img.rectTransform, cx - w / 2f, cy - h / 2f, w, h);
+        img.rectTransform.localRotation = Quaternion.Euler(0f, 0f, rotation);
+        return img;
+    }
+
+    // 地域モチーフのアイコン。キャラは行ってからのお楽しみなので出さない。
+    private void AddMapIcon(Transform plate, string sid, float cx, float cy, Color accent, Color accentDark)
+    {
+        Color white = new Color(1f, 1f, 1f, 0.92f);
+        switch (sid)
+        {
+            case "forest": // 葉
+                AddMapDecor(plate, "ZoneIconLeaf_" + sid, cx, cy, 30, 16, accent, 35f);
+                AddMapDecor(plate, "ZoneIconLeafStem_" + sid, cx, cy, 26, 2, white, 35f, false);
+                break;
+            case "mine": // 宝石
+                AddMapDecor(plate, "ZoneIconGem_" + sid, cx, cy, 22, 30, accent, 0f, false);
+                AddMapDecor(plate, "ZoneIconGemLine_" + sid, cx, cy - 4, 22, 2, white, 0f, false);
+                break;
+            case "mystic_forest": // キノコ
+                AddMapDecor(plate, "ZoneIconCap_" + sid, cx, cy - 6, 32, 18, accent);
+                AddMapDecor(plate, "ZoneIconStem_" + sid, cx, cy + 8, 10, 14, new Color(1f, 0.98f, 0.95f, 1f), 0f, false);
+                AddMapDecor(plate, "ZoneIconDot1_" + sid, cx - 8, cy - 9, 5, 5, white);
+                AddMapDecor(plate, "ZoneIconDot2_" + sid, cx + 3, cy - 13, 5, 5, white);
+                AddMapDecor(plate, "ZoneIconDot3_" + sid, cx + 10, cy - 7, 5, 5, white);
+                break;
+            case "savanna": // 肉球
+                AddMapDecor(plate, "ZoneIconPawMain_" + sid, cx, cy + 7, 20, 15, accent);
+                AddMapDecor(plate, "ZoneIconPaw1_" + sid, cx - 13, cy - 5, 8, 10, accent);
+                AddMapDecor(plate, "ZoneIconPaw2_" + sid, cx - 5, cy - 11, 8, 10, accent);
+                AddMapDecor(plate, "ZoneIconPaw3_" + sid, cx + 5, cy - 11, 8, 10, accent);
+                AddMapDecor(plate, "ZoneIconPaw4_" + sid, cx + 13, cy - 5, 8, 10, accent);
+                break;
+            default: // 家（都会）
+                AddMapDecor(plate, "ZoneIconRoof_" + sid, cx, cy - 9, 24, 24, accentDark, 45f, false);
+                AddMapDecor(plate, "ZoneIconHouse_" + sid, cx, cy + 5, 22, 18, new Color(1f, 0.98f, 0.95f, 1f), 0f, false);
+                AddMapDecor(plate, "ZoneIconDoor_" + sid, cx, cy + 8, 8, 12, accent, 0f, false);
+                break;
+        }
+    }
+
     private void BuildMapScreen()
     {
-        var panel = MkPanelStretch(root, new Color(0.4f, 0.55f, 0.75f, 1f), "MapPanel");
+        // v65: マップ画面はシーン生成済みの旧配置に左右されず、新しい絵と
+        // プレート配置をコードで確定させる（リザルト画面と同じ方式）。
+        bool saved = preserveLayout;
+        preserveLayout = false;
+
+        var panel = MkPanelStretch(root, new Color(0.23f, 0.16f, 0.22f, 1f), "MapPanel");
+        panel.color = new Color(0.23f, 0.16f, 0.22f, 1f);
+        panel.raycastTarget = false;
         mapScreen = panel.gameObject;
         var pt = panel.transform;
+
         var bgGo = FindOrNew(pt, "MapBg");
         var bg = GetOrAdd<RawImage>(bgGo);
+        bg.color = Color.white;
         bg.raycastTarget = false;
-        SetCover(bg, LoadTex("res://assets/world_map_top.png"));
-        var header = MkPanelTopBand(pt, new Color(0.05f, 0.06f, 0.12f, 0.82f), 56, "MapHeader");
+        // v65: 5地域を描き込んだ新しいワールドマップ。素材が無い環境では旧マップへ戻す。
+        var mapTex = LoadTex("res://assets/world_map_fantasy.jpg");
+        if (mapTex == null) mapTex = LoadTex("res://assets/world_map_top.png");
+        SetCover(bg, mapTex);
+        bgGo.transform.SetAsFirstSibling();
+
+        // 絵の鮮やかさを残しつつ、プレートと上下の帯が読みやすくなる程度にだけ沈める。
+        var shade = MkRectStretch(pt, new Color(0.31f, 0.14f, 0.27f, 0.05f), "MapShade");
+        shade.sprite = null;
+        shade.color = new Color(0.31f, 0.14f, 0.27f, 0.05f);
+        shade.raycastTarget = false;
+        SetRectStretch(shade.rectTransform, 0, 0, 0, 0);
+        shade.transform.SetSiblingIndex(1);
+
+        var header = MkPanelTopBand(pt, new Color(0.29f, 0.19f, 0.27f, 0.89f), 56, "MapHeader");
+        header.sprite = null;
+        header.color = new Color(0.29f, 0.19f, 0.27f, 0.89f);
         header.raycastTarget = false;
-        MkLabel(header.transform, "🗺 行き先を選んでください", 22, Color.white, 20, 14, 800, 28, TextAnchor.UpperLeft, "MapHeaderLabel");
-        MkButtonA(header.transform, "好感度リセット", 13, 996, 10, 132, 36, ResetAffection, 1, 1, "MapResetButton");
-        MkButtonA(header.transform, "タイトルへ", 15, 1140, 10, 120, 36, ShowTitle, 1, 1, "MapToTitleButton");
+        var headerLine = AddMapFrameEdge(header.transform, "MapHeaderLine", 0, 54, 1280, 2,
+            new Color(0.96f, 0.77f, 0.42f, 0.75f));
+        headerLine.rectTransform.anchorMin = new Vector2(0f, 0f);
+        headerLine.rectTransform.anchorMax = new Vector2(1f, 0f);
+        headerLine.rectTransform.offsetMin = Vector2.zero;
+        headerLine.rectTransform.offsetMax = new Vector2(0f, 2f);
+        var headerLabel = MkLabel(header.transform, "行き先を選んでください", 23, Color.white,
+            22, 13, 700, 32, TextAnchor.UpperLeft, "MapHeaderLabel");
+        StyleMapLabel(headerLabel, "行き先を選んでください", 23, Color.white,
+            22, 13, 700, 32, TextAnchor.UpperLeft);
+
+        var resetBtn = MkButtonA(header.transform, "好感度リセット", 14, 996, 10, 132, 36,
+            ResetAffection, 1, 1, "MapResetButton");
+        var titleBtn = MkButtonA(header.transform, "タイトルへ", 15, 1140, 10, 120, 36,
+            ShowTitle, 1, 1, "MapToTitleButton");
+        foreach (var hb in new Button[] { resetBtn, titleBtn })
+        {
+            var himg = hb.GetComponent<Image>();
+            if (himg != null)
+            {
+                himg.sprite = ButtonSprite();
+                himg.type = Image.Type.Sliced;
+                himg.color = new Color(1f, 0.96f, 0.97f, 0.95f);
+                himg.raycastTarget = true;
+            }
+            var hcap = hb.GetComponentInChildren<Text>();
+            if (hcap != null)
+            {
+                hcap.color = new Color(0.31f, 0.18f, 0.28f, 1f);
+                hcap.alignment = TextAnchor.MiddleCenter;
+                hcap.raycastTarget = false;
+            }
+        }
+        SetRectA(resetBtn.GetComponent<RectTransform>(), 1, 1, AnchorX(1, 996, 132), 10, 132, 36);
+        SetRectA(titleBtn.GetComponent<RectTransform>(), 1, 1, AnchorX(1, 1140, 120), 10, 120, 36);
+
         foreach (var s in stages)
         {
             string sid = J.GetStr(s, "id");
+            var stage = s;
             var ch = CharForStage(sid);
-            string btnText = J.GetStr(s, "icon") + " " + J.GetStr(s, "name") + "\n" + J.GetStr(ch, "name");
-            Vector2 ctr = RegionCenter(sid);
-            var b = MkButton(pt, btnText, 17, ctr.x - 104, ctr.y - 31, 208, 62, () => EnterStage(sid), "Zone_" + sid);
-            // 地域ボタンは画面中央基準に置く（中央基準で表示される背景マップと常に一致させる）
-            if (!preserveLayout)
+            Vector2 center = MapPlateCenter(sid);
+            Color accent = HexColor(J.GetStr(ch, "accent"),
+                HexColor(J.GetStr(s, "color"), new Color(0.95f, 0.77f, 0.42f)));
+            Color accentLight = Color.Lerp(accent, Color.white, 0.38f);
+
+            float plateW = sid == "savanna" ? 292f : 272f;
+            float plateH = sid == "savanna" ? 98f : 94f;
+            Color plateBase = Color.Lerp(Color.white, accent, 0.22f);
+            Color accentDark = Color.Lerp(accent, Color.black, 0.38f);
+            Color gold = new Color(0.87f, 0.68f, 0.36f, 1f);
+            Color pink = new Color(0.96f, 0.45f, 0.71f, 0.92f);
+            float plateX = center.x - plateW / 2f;
+            float plateY = center.y - plateH / 2f;
+
+            var glow = MkPanel(pt, new Color(accent.r, accent.g, accent.b, 0.16f),
+                plateX - 8, plateY - 8, plateW + 16, plateH + 16, "ZoneGlow_" + sid);
+            StyleMapPanel(glow, new Color(accent.r, accent.g, accent.b, 0.16f),
+                plateX - 8, plateY - 8, plateW + 16, plateH + 16, RoundedSprite());
+            SetRectCenter(glow.rectTransform, center, plateW + 16, plateH + 16);
+
+            var plate = MkPanel(pt, new Color(plateBase.r, plateBase.g, plateBase.b, 0.67f),
+                plateX, plateY, plateW, plateH, "ZonePlate_" + sid);
+            StyleMapPanel(plate, new Color(plateBase.r, plateBase.g, plateBase.b, 0.67f),
+                plateX, plateY, plateW, plateH, ButtonSprite());
+            SetRectCenter(plate.rectTransform, center, plateW, plateH);
+
+            Color edgeColor = Color.Lerp(accent, Color.white, 0.15f);
+            edgeColor.a = 0.85f;
+            var edges = new List<Image>
             {
-                var brt = b.GetComponent<RectTransform>();
-                brt.anchorMin = new Vector2(0.5f, 0.5f);
-                brt.anchorMax = new Vector2(0.5f, 0.5f);
-                brt.pivot = new Vector2(0.5f, 0.5f);
-                brt.anchoredPosition = new Vector2(ctr.x - 640f, 360f - ctr.y);
+                AddMapFrameEdge(plate.transform, "ZoneFrameTop_" + sid, 10, 1, plateW - 20, 2, edgeColor),
+                AddMapFrameEdge(plate.transform, "ZoneFrameBottom_" + sid, 10, plateH - 3, plateW - 20, 2, edgeColor),
+                AddMapFrameEdge(plate.transform, "ZoneFrameLeft_" + sid, 1, 10, 2, plateH - 20, edgeColor),
+                AddMapFrameEdge(plate.transform, "ZoneFrameRight_" + sid, plateW - 3, 10, 2, plateH - 20, edgeColor),
+            };
+
+            // 旧版（キャラ入りプレート）の部品が残っていたら隠す。
+            foreach (string oldName in new string[] { "ZonePortraitFrame_" + sid, "ZonePortraitBg_" + sid, "ZoneCharLabel_" + sid })
+            {
+                var oldObj = plate.transform.Find(oldName);
+                if (oldObj != null) oldObj.gameObject.SetActive(false);
             }
-            AddPointerEnter(b.gameObject, () => { mapInfoLabel.text = StageDesc(s, ch); });
+
+            // 金の内枠
+            AddMapFrameEdge(plate.transform, "ZoneInnerTop_" + sid, 12, 5, plateW - 24, 1, gold);
+            AddMapFrameEdge(plate.transform, "ZoneInnerBottom_" + sid, 12, plateH - 6, plateW - 24, 1, gold);
+            AddMapFrameEdge(plate.transform, "ZoneInnerLeft_" + sid, 5, 12, 1, plateH - 24, gold);
+            AddMapFrameEdge(plate.transform, "ZoneInnerRight_" + sid, plateW - 6, 12, 1, plateH - 24, gold);
+
+            // 下地の星模様（控えめ）
+            for (int i = 0; i < 18; i++)
+            {
+                float px = 16f + (i * 53) % (plateW - 32f);
+                float py = 14f + (i * 37) % (plateH - 28f);
+                AddMapDecor(plate.transform, "ZoneStar_" + sid + "_" + i, px, py, 6, 6,
+                    new Color(1f, 1f, 1f, 0.22f), 45f, false);
+            }
+
+            // 上下のレース（スカラップ）
+            Color lace = Color.Lerp(Color.white, accent, 0.45f);
+            lace.a = 0.74f;
+            int laceCount = Mathf.FloorToInt((plateW - 28f) / 16f);
+            for (int i = 0; i <= laceCount; i++)
+            {
+                float lx = 14f + i * 16f;
+                AddMapDecor(plate.transform, "ZoneLaceTop_" + sid + "_" + i, lx, 1, 14, 14, lace);
+                AddMapDecor(plate.transform, "ZoneLaceBottom_" + sid + "_" + i, lx, plateH - 1, 14, 14, lace);
+            }
+
+            // 四隅のダイヤと花びら、上中央の宝石、左右の飾り、下中央のハート
+            AddMapDecor(plate.transform, "ZoneCornerTL_" + sid, 1, 1, 11, 11, gold, 45f, false);
+            AddMapDecor(plate.transform, "ZoneCornerTR_" + sid, plateW - 1, 1, 11, 11, gold, 45f, false);
+            AddMapDecor(plate.transform, "ZoneCornerBL_" + sid, 1, plateH - 1, 11, 11, gold, 45f, false);
+            AddMapDecor(plate.transform, "ZoneCornerBR_" + sid, plateW - 1, plateH - 1, 11, 11, gold, 45f, false);
+            AddMapDecor(plate.transform, "ZoneTopGem_" + sid, plateW / 2f, 0, 13, 13, pink, 45f, false);
+            AddMapDecor(plate.transform, "ZoneSideL_" + sid, -2, plateH / 2f, 14, 14, pink, 45f, false);
+            AddMapDecor(plate.transform, "ZoneSideR_" + sid, plateW + 2, plateH / 2f, 14, 14, pink, 45f, false);
+            AddMapDecor(plate.transform, "ZoneHeartL_" + sid, plateW / 2f - 4, plateH + 1, 9, 9, pink);
+            AddMapDecor(plate.transform, "ZoneHeartR_" + sid, plateW / 2f + 4, plateH + 1, 9, 9, pink);
+            AddMapDecor(plate.transform, "ZoneHeartTip_" + sid, plateW / 2f, plateH + 6, 10, 10, pink, 45f, false);
+            // リボンの垂れ
+            AddMapDecor(plate.transform, "ZoneRibbonL_" + sid, 26, plateH + 4, 16, 16, pink, 45f, false);
+            AddMapDecor(plate.transform, "ZoneRibbonR_" + sid, plateW - 26, plateH + 4, 16, 16, pink, 45f, false);
+            // 吊り水晶
+            foreach (float hx in new float[] { 22f, plateW - 22f })
+            {
+                string side = hx < plateW / 2f ? "L" : "R";
+                for (int k = 0; k < 3; k++)
+                    AddMapDecor(plate.transform, "ZoneChain" + side + "_" + sid + "_" + k, hx, 12 + k * 7, 4, 4, gold);
+                AddMapDecor(plate.transform, "ZoneCrystal" + side + "_" + sid, hx, 38, 11, 16,
+                    new Color(0.75f, 0.88f, 1f, 0.92f), 45f, false);
+            }
+
+            // アイコンのメダリオン（花びらリング＋白い円）
+            float icx = 38f, icy = plateH / 2f;
+            for (int k = 0; k < 12; k++)
+            {
+                float ang = k * 30f * Mathf.Deg2Rad;
+                Color petal = Color.Lerp(Color.white, accent, 0.5f);
+                petal.a = 0.88f;
+                AddMapDecor(plate.transform, "ZoneMedalPetal_" + sid + "_" + k,
+                    icx + Mathf.Cos(ang) * 27f, icy + Mathf.Sin(ang) * 27f, 12, 12, petal);
+            }
+            AddMapDecor(plate.transform, "ZoneMedalRing_" + sid, icx, icy, 52, 52, gold);
+            AddMapDecor(plate.transform, "ZoneMedalFace_" + sid, icx, icy, 46, 46,
+                new Color(1f, 1f, 1f, 0.86f));
+            AddMapIcon(plate.transform, sid, icx, icy, accent, accentDark);
+
+            Color plum = new Color(0.26f, 0.16f, 0.24f, 1f);
+            var stageLabel = MkLabel(plate.transform, J.GetStr(s, "name"), sid == "savanna" ? 21 : 20, plum,
+                74, 11, plateW - 86, 30, TextAnchor.UpperLeft, "ZoneStageLabel_" + sid);
+            StyleMapLabel(stageLabel, J.GetStr(s, "name"), sid == "savanna" ? 21 : 20, plum,
+                74, 11, plateW - 86, 30, TextAnchor.UpperLeft);
+            var stageOutline = GetOrAdd<Outline>(stageLabel.gameObject);
+            stageOutline.effectColor = new Color(1f, 1f, 1f, 0.75f);
+            stageOutline.effectDistance = new Vector2(1f, -1f);
+            // 地域名の下の金の飾り線と宝石
+            AddMapFrameEdge(plate.transform, "ZoneNameLine_" + sid, 74, 40, 128, 2, gold);
+            AddMapDecor(plate.transform, "ZoneNameGem_" + sid, 74 + 64, 41, 9, 9, pink, 45f, false);
+
+            string descText = WrapText(J.GetStr(s, "description"), 14, plateW - 88f);
+            var descLabel = MkLabel(plate.transform, descText, 14, new Color(0.33f, 0.20f, 0.29f, 1f),
+                74, 47, plateW - 86, 42, TextAnchor.UpperLeft, "ZoneDescLabel_" + sid);
+            StyleMapLabel(descLabel, descText, 14, new Color(0.33f, 0.20f, 0.29f, 1f),
+                74, 47, plateW - 86, 42, TextAnchor.UpperLeft);
+            descLabel.lineSpacing = 1.15f;
+            var descOutline = GetOrAdd<Outline>(descLabel.gameObject);
+            descOutline.effectColor = new Color(1f, 1f, 1f, 0.65f);
+            descOutline.effectDistance = new Vector2(1f, -1f);
+
+            // 当たり判定はプレートより広く取り、地域の絵そのものを押せる感覚にする。
+            // 見た目はプレート側が担当するので、ボタン自体は透明にする。
+            var b = MkButton(pt, "", 17, center.x - 150, center.y - 75, 300, 150,
+                () => EnterStage(sid), "Zone_" + sid);
+            SetRectCenter(b.GetComponent<RectTransform>(), center, 300, 150);
+            var bimg = b.GetComponent<Image>();
+            if (bimg != null)
+            {
+                bimg.sprite = null;
+                bimg.color = new Color(1f, 1f, 1f, 0f);
+                bimg.raycastTarget = true;
+            }
+            b.targetGraphic = bimg;
+            b.transition = Selectable.Transition.None;
+            var nav = b.navigation;
+            nav.mode = Navigation.Mode.None;
+            b.navigation = nav;
+            var cap = b.GetComponentInChildren<Text>();
+            if (cap != null)
+            {
+                cap.text = "";
+                cap.raycastTarget = false;
+            }
+            AddMapZoneHover(b.gameObject, glow, plate, edges, accent, plateBase, stage, ch);
         }
-        var info = MkPanelBottomBand(pt, new Color(0.05f, 0.06f, 0.12f, 0.82f), 72, "MapInfoBar");
+
+        var info = MkPanelBottomBand(pt, new Color(0.29f, 0.19f, 0.27f, 0.89f), 84, "MapInfoBar");
+        info.sprite = null;
+        info.color = new Color(0.29f, 0.19f, 0.27f, 0.89f);
         info.raycastTarget = false;
-        mapInfoLabel = MkLabel(info.transform, "地域にカーソルを合わせると説明が出ます。クリックでその地域へ出発します。", 16, new Color(0.95f, 0.96f, 1f), 20, 10, 1240, 56, TextAnchor.UpperLeft, "MapInfoLabel");
-        SetRectStretch(mapInfoLabel.rectTransform, 20, 10, 20, 6);
-        FitText(mapInfoLabel, 11, 16);
+        var infoLine = AddMapFrameEdge(info.transform, "MapInfoLine", 0, 0, 1280, 2,
+            new Color(0.96f, 0.77f, 0.42f, 0.75f));
+        infoLine.rectTransform.anchorMin = new Vector2(0f, 1f);
+        infoLine.rectTransform.anchorMax = new Vector2(1f, 1f);
+        infoLine.rectTransform.offsetMin = new Vector2(0f, -2f);
+        infoLine.rectTransform.offsetMax = Vector2.zero;
+        mapInfoLabel = MkLabel(info.transform,
+            "地域にカーソルを合わせると説明が出ます。クリックでその地域へ出発します。",
+            15, new Color(0.95f, 0.96f, 1f), 22, 9, 1236, 68,
+            TextAnchor.UpperLeft, "MapInfoLabel");
+        StyleMapLabel(mapInfoLabel,
+            "地域にカーソルを合わせると説明が出ます。クリックでその地域へ出発します。",
+            15, new Color(0.95f, 0.96f, 1f), 22, 9, 1236, 68, TextAnchor.UpperLeft);
+        mapInfoLabel.lineSpacing = 1.05f;
+        SetRectStretch(mapInfoLabel.rectTransform, 22, 9, 22, 7);
+        FitText(mapInfoLabel, 11, 15);
+
         mapScreen.SetActive(false);
+        preserveLayout = saved;
     }
 
     private void ShowTitle()
