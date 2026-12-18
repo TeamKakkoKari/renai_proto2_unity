@@ -175,6 +175,8 @@ public class MainGame : MonoBehaviour
     private string pendingReactionText = "";
     private string pendingReactionExpr = "default";
     private string pendingReactionThought = "";
+    private string focusTypeBuffer = ""; // 自分の言葉の入力中テキスト
+    private Text focusHintLabel;
     private static readonly string[] FocusParticles = { "は", "が", "を", "に", "も", "" };
     private Image sentenceBgImg;
     private Image sayPanelImg;
@@ -1418,6 +1420,14 @@ public class MainGame : MonoBehaviour
         et.triggers.Add(entry);
     }
 
+    private void AddPointerExit(GameObject go, Action a)
+    {
+        var et = GetOrAdd<EventTrigger>(go);
+        var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+        entry.callback.AddListener(delegate { a(); });
+        et.triggers.Add(entry);
+    }
+
     private void AddPointerEnter(GameObject go, Action a)
     {
         var et = GetOrAdd<EventTrigger>(go);
@@ -1801,6 +1811,12 @@ public class MainGame : MonoBehaviour
             64, 600, 980, 44, TextAnchor.UpperLeft, "FocusPlayerLine");
         AddOutline(focusPlayerLine, new Color(0.06f, 0.09f, 0.13f, 0.95f), 2f);
         // preserveLayout 時は MkLabel の配置が省略されるため、強制配置する
+        focusHintLabel = MkLabel(root, "右クリック／Backspaceで消す　キーボードで自分の言葉も入力できます", 17,
+            new Color(0.92f, 0.95f, 0.97f, 0.85f), 64, 656, 760, 24, TextAnchor.UpperLeft, "FocusHint");
+        focusHintLabel.fontStyle = FontStyle.Bold;
+        AddOutline(focusHintLabel, new Color(0.06f, 0.09f, 0.13f, 0.9f), 1.5f);
+        SetRectForce(focusHintLabel.rectTransform, 64, 656, 760, 24);
+        focusHintLabel.gameObject.SetActive(false);
         SetRectForce(focusPlayerName.rectTransform, 176, 492, 300, 34);
         SetRectForce(focusPlayerLine.rectTransform, 64, 600, 980, 44);
         focusPlayerName.gameObject.SetActive(false);
@@ -1817,6 +1833,8 @@ public class MainGame : MonoBehaviour
             b.GetComponent<Image>().color = new Color(1f, 0.99f, 0.96f, 0.94f);
             var cap = b.GetComponentInChildren<Text>();
             if (cap != null) cap.color = new Color(0.20f, 0.17f, 0.14f);
+            AddPointerEnter(b.gameObject, () => b.transform.localScale = new Vector3(1.14f, 1.14f, 1f));
+            AddPointerExit(b.gameObject, () => b.transform.localScale = Vector3.one);
             SetRectForce(b.GetComponent<RectTransform>(), slots[i][0], slots[i][1], 168, 46);
             ForceCaptionStretch(b);
             b.gameObject.SetActive(false);
@@ -1876,7 +1894,8 @@ public class MainGame : MonoBehaviour
         string dlg = string.IsNullOrEmpty(fullText) ? (dialogueLabel.text ?? "") : fullText;
         string wrapped;
         int fs, lines;
-        FitWrapped(dlg, 32, 22, 1152f, 3, out wrapped, out fs, out lines);
+        float dlgW = phase == "ask" ? 620f : 1152f;
+        FitWrapped(dlg, 32, 22, dlgW, 3, out wrapped, out fs, out lines);
         fullText = wrapped;
         float dlgH = lines * fs * 1.5f;
         float dlgY = askMode ? 388f : 720f - 24f - dlgH;
@@ -1888,7 +1907,7 @@ public class MainGame : MonoBehaviour
         dialogueLabel.horizontalOverflow = HorizontalWrapMode.Wrap;
         dialogueLabel.verticalOverflow = VerticalWrapMode.Overflow;
         AddOutline(dialogueLabel, new Color(0.06f, 0.09f, 0.07f, 0.95f), 2f);
-        SetRectForce(dialogueLabel.rectTransform, 64, dlgY, 1152, dlgH);
+        SetRectForce(dialogueLabel.rectTransform, 64, dlgY, dlgW, dlgH);
         // 名前: セリフのすぐ上。空のとき（ナレーション）は出さない。
         // 集中モードでは種族表記を外し、名前だけにする（モックFの形）。
         int racePos = nameLabel.text.IndexOf(" (");
@@ -1955,6 +1974,7 @@ public class MainGame : MonoBehaviour
         if (focusSpeakButton != null)
         {
             focusSpeakButton.gameObject.SetActive(ask);
+        if (focusHintLabel != null) focusHintLabel.gameObject.SetActive(ask);
             if (ask) focusSpeakButton.transform.SetAsLastSibling();
         }
         for (int i = 0; i < focusWordButtons.Count; i++)
@@ -1981,12 +2001,11 @@ public class MainGame : MonoBehaviour
         focusScrollPrev.text = ci > 0 ? FocusParticleLabel(FocusParticles[ci - 1]) : "";
         focusScrollCur.text = FocusParticleLabel(cur);
         focusScrollNext.text = ci < FocusParticles.Length - 1 ? FocusParticleLabel(FocusParticles[ci + 1]) : "";
-        SetRectForce(focusScrollUp.rectTransform, cx - 20, 502, 40, 20);
-        SetRectForce(focusScrollPrev.rectTransform, cx - 40, 522, 80, 26);
-        SetRectForce(focusScrollCur.rectTransform, cx - 40, 548, 80, 32);
-        SetRectForce(focusScrollNext.rectTransform, cx - 40, 578, 80, 26);
-        // 下三角はセリフ行（y600）のすぐ上ではなく候補の下に小さく
-        SetRectForce(focusScrollDown.rectTransform, cx - 20, 580, 40, 20);
+        SetRectForce(focusScrollUp.rectTransform, cx - 20, 492, 40, 18);
+        SetRectForce(focusScrollPrev.rectTransform, cx - 40, 510, 80, 24);
+        SetRectForce(focusScrollCur.rectTransform, cx - 40, 534, 80, 30);
+        SetRectForce(focusScrollNext.rectTransform, cx - 40, 564, 80, 24);
+        SetRectForce(focusScrollDown.rectTransform, cx - 20, 588, 40, 12);
         foreach (var t in new[] { focusScrollUp, focusScrollPrev, focusScrollCur, focusScrollNext, focusScrollDown })
             t.transform.SetAsLastSibling();
     }
@@ -2022,6 +2041,59 @@ public class MainGame : MonoBehaviour
         return x;
     }
 
+    // 最後の言葉を消す（助詞が付いていれば一緒に消す）。
+    private void DeleteLastFocusWord()
+    {
+        if (selected.Count == 0) return;
+        int last = selected.Count - 1;
+        string cat = J.GetStr(selected[last], "category");
+        var tags = J.List(J.Get(selected[last], "tags"));
+        bool isParticle = cat == "connect";
+        foreach (var tg in tags) if (J.Str(tg) == "particle") isParticle = true;
+        selected.RemoveAt(last);
+        // 内容語＋助詞の組で入れた場合は、助詞だけ消したら内容語も消す
+        if (isParticle && selected.Count > 0)
+        {
+            string pc = J.GetStr(selected[selected.Count - 1], "category");
+            if (pc == "target" || pc == "emotion") selected.RemoveAt(selected.Count - 1);
+        }
+        RefreshFocusPlayerLine();
+        RefreshFocusAskUi(true);
+    }
+
+    // 自分の言葉の入力を確定する。知らない言葉は彼女が学習する。
+    private void ConfirmFocusTypeBuffer()
+    {
+        string buf = focusTypeBuffer.Trim();
+        focusTypeBuffer = "";
+        if (buf.Length == 0) { RefreshFocusPlayerLine(); return; }
+        string unmatched;
+        var words = WordSegmenter.Segment(buf, J.GetList(dataWords, "words"), out unmatched);
+        bool learnedNew = false;
+        foreach (var w in words) selected.Add(w);
+        if (!string.IsNullOrEmpty(unmatched))
+        {
+            string u = unmatched;
+            var nw = new Dictionary<string, object>
+            {
+                { "text", u }, { "category", "target" }, { "tags", new List<object>() },
+                { "learned", true }, { "sentiment", "none" },
+            };
+            bool exists = false;
+            foreach (var lw in learnedWords) if (J.GetStr(lw, "text") == u) exists = true;
+            if (!exists) { learnedWords.Add(nw); learnedNew = true; }
+            selected.Add(nw);
+        }
+        if (learnedNew)
+        {
+            SaveAffection();
+            personalityLabel.text = "（" + buf + "…？　新しい言葉、覚えた）";
+            LayoutBubble();
+        }
+        RefreshFocusPlayerLine();
+        RefreshFocusAskUi(true);
+    }
+
     // プレイヤーのセリフ行を更新する。選択中の助詞だけ文字色を変える（枠なし）。
     private void RefreshFocusPlayerLine()
     {
@@ -2034,11 +2106,13 @@ public class MainGame : MonoBehaviour
             string t = J.GetStr(selected[i], "text");
             if (i == pi)
             {
-                if (t == "") sb.Append("<color=#FFD678>＿</color>");
-                else sb.Append("<color=#FFD678>").Append(t).Append("</color>");
+                if (t == "") sb.Append("<color=#FFD678><size=38>＿</size></color>");
+                else sb.Append("<color=#FFD678><size=38>").Append(t).Append("</size></color>");
             }
             else sb.Append(t);
         }
+        if (focusTypeBuffer.Length > 0)
+            sb.Append("<color=#BEE1FF>").Append(focusTypeBuffer).Append("</color><color=#AAD2F5>|</color>");
         sb.Append("」");
         focusPlayerLine.text = sb.ToString();
     }
@@ -3154,17 +3228,37 @@ public class MainGame : MonoBehaviour
             // 走らず、吹き出しの高さが途中のまま残ることがあった。
             if ((int)typePos >= total) FinishTyping();
         }
-        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
-        {
-            if (EventSystem.current == null || EventSystem.current.currentSelectedGameObject == null)
-                OnClickAdvance();
-        }
         if (ConversationFocus && phase == "ask" && screen == "game")
         {
+            // 自分の言葉の入力（IME確定文字列を含む）
+            foreach (char ch in Input.inputString)
+            {
+                if (ch == '\b')
+                {
+                    if (focusTypeBuffer.Length > 0) focusTypeBuffer = focusTypeBuffer.Substring(0, focusTypeBuffer.Length - 1);
+                    else DeleteLastFocusWord();
+                    RefreshFocusPlayerLine();
+                }
+                else if (ch == '\n' || ch == '\r')
+                {
+                    if (focusTypeBuffer.Length > 0) ConfirmFocusTypeBuffer();
+                }
+                else if (!char.IsControl(ch))
+                {
+                    focusTypeBuffer += ch;
+                    RefreshFocusPlayerLine();
+                }
+            }
+            if (Input.GetMouseButtonDown(1)) DeleteLastFocusWord(); // 右クリックで消す
             float scroll = Input.mouseScrollDelta.y;
             if (scroll > 0.01f) CycleFocusParticle(-1);
             else if (scroll < -0.01f) CycleFocusParticle(1);
             return; // 集中モードではタイマーを出さず、時間切れもない
+        }
+        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+        {
+            if (EventSystem.current == null || EventSystem.current.currentSelectedGameObject == null)
+                OnClickAdvance();
         }
         if (phase != "ask" || screen != "game") return;
         timeLeft -= Time.deltaTime;
@@ -3205,6 +3299,7 @@ public class MainGame : MonoBehaviour
             phase = "ask";
             activeQuestion = q;
             selected.Clear();
+            focusTypeBuffer = "";
             apologyStreak = 0;
             SetSpeaker(true);
             personalityLabel.text = FocusInnerVoice("ask");
