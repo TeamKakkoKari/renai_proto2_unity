@@ -180,6 +180,8 @@ public class MainGame : MonoBehaviour
     private Image focusHerShadow;    // 彼女のセリフの薄い黒影
     private Image focusPlayerShadow; // プレイヤーのセリフの薄い黒影
     private static readonly string[] FocusParticles = { "は", "が", "を", "に", "も", "" };
+    private static readonly string[] FocusEndings = { "です", "ます", "ですね", "だよ", "ね", "よ", "か", "" };
+    private bool focusScrollEnding; // false=助詞を回す / true=文末（助動詞・語尾）を回す
     private Image sentenceBgImg;
     private Image sayPanelImg;
     private RectTransform chipsGroup;
@@ -1860,7 +1862,7 @@ public class MainGame : MonoBehaviour
         // preserveLayout 時は MkLabel の配置が省略されるため、強制配置する
         focusHerShadow = MkShadowPanel("FocusHerShadow");
         focusPlayerShadow = MkShadowPanel("FocusPlayerShadow");
-        focusHintLabel = MkLabel(root, "右クリック／Backspaceで消す　キーボードで自分の言葉も入力できます", 17,
+        focusHintLabel = MkLabel(root, "右クリック／Backspaceで消す　スクロールで助詞・Tabで文末に切替　キーボード入力も可", 17,
             new Color(0.92f, 0.95f, 0.97f, 0.85f), 64, 656, 760, 24, TextAnchor.UpperLeft, "FocusHint");
         focusHintLabel.fontStyle = FontStyle.Bold;
         AddOutline(focusHintLabel, new Color(0.06f, 0.09f, 0.13f, 0.9f), 1.5f);
@@ -2068,18 +2070,19 @@ public class MainGame : MonoBehaviour
     // 選択中の助詞の真上に、前後の候補を小さく出す（枠なし）。
     private void RefreshFocusScrollKey(bool ask)
     {
-        int pi = FocusParticleIndex();
+        int pi = focusScrollEnding ? FocusEndingIndex() : FocusParticleIndex();
         bool on = ask && pi >= 0;
         foreach (var t in new[] { focusScrollUp, focusScrollPrev, focusScrollCur, focusScrollNext, focusScrollDown })
             if (t != null) t.gameObject.SetActive(on);
         if (!on) return;
         string cur = J.GetStr(selected[pi], "text");
-        int ci = Array.IndexOf(FocusParticles, cur);
-        if (ci < 0) ci = 1;
+        var cands = focusScrollEnding ? FocusEndings : FocusParticles;
+        int ci = Array.IndexOf(cands, cur);
+        if (ci < 0) ci = focusScrollEnding ? 0 : 1;
         float cx = FocusParticleCenterX(pi);
-        focusScrollPrev.text = ci > 0 ? FocusParticleLabel(FocusParticles[ci - 1]) : "";
+        focusScrollPrev.text = ci > 0 ? FocusParticleLabel(cands[ci - 1]) : "";
         focusScrollCur.text = FocusParticleLabel(cur);
-        focusScrollNext.text = ci < FocusParticles.Length - 1 ? FocusParticleLabel(FocusParticles[ci + 1]) : "";
+        focusScrollNext.text = ci < cands.Length - 1 ? FocusParticleLabel(cands[ci + 1]) : "";
         SetRectForce(focusScrollUp.rectTransform, cx - 20, 492, 40, 18);
         SetRectForce(focusScrollPrev.rectTransform, cx - 40, 510, 80, 24);
         SetRectForce(focusScrollCur.rectTransform, cx - 40, 534, 80, 30);
@@ -2178,7 +2181,7 @@ public class MainGame : MonoBehaviour
     private void RefreshFocusPlayerLine()
     {
         if (focusPlayerLine == null) return;
-        int pi = FocusParticleIndex();
+        int pi = focusScrollEnding ? FocusEndingIndex() : FocusParticleIndex();
         var sb = new System.Text.StringBuilder();
         sb.Append("「");
         for (int i = 0; i < selected.Count; i++)
@@ -3919,6 +3922,12 @@ public class MainGame : MonoBehaviour
                     RefreshFocusPlayerLine();
                 }
             }
+            if (Input.GetKeyDown(KeyCode.Tab))
+            {
+                focusScrollEnding = !focusScrollEnding;
+                RefreshFocusPlayerLine();
+                LayoutBubble();
+            }
             if ((Input.compositionString ?? "").Length > 0) RefreshFocusPlayerLine();
             if (Input.GetMouseButtonDown(1)) DeleteLastFocusWord(); // 右クリックで消す
             float scroll = Input.mouseScrollDelta.y;
@@ -4574,7 +4583,10 @@ public class MainGame : MonoBehaviour
         var token = FocusWordToken(text);
         selected.Add(token);
         string cat = J.GetStr(token, "category");
-        bool needsParticle = cat == "target" || cat == "emotion";
+        var wtags = J.List(J.Get(token, "tags"));
+        bool noParticle = false;
+        foreach (var tg in wtags) { string t = J.Str(tg); if (t == "greeting" || t == "apology" || t == "gratitude") noParticle = true; }
+        bool needsParticle = (cat == "target" || cat == "emotion") && !noParticle;
         if (needsParticle)
         {
             var p = new Dictionary<string, object>(FocusWordToken("が"));
@@ -4601,9 +4613,47 @@ public class MainGame : MonoBehaviour
         LayoutBubble();
     }
 
-    // スクロールキー: 選択中の助詞を は→が→を→に→も→（なし） の順で回す。
+    // 文末トークンの位置（なければ-1）。
+    private int FocusEndingIndex()
+    {
+        for (int i = selected.Count - 1; i >= 0; i--)
+            if (J.GetStr(selected[i], "category") == "ending") return i;
+        return -1;
+    }
+
+    // スクロールキー: 助詞（は→が→を→に→も→なし）または文末（です→ます→ですね→だよ→ね→よ→か→なし）を回す。
     private void CycleFocusParticle(int dir)
     {
+        if (focusScrollEnding)
+        {
+            int ei = FocusEndingIndex();
+            if (ei < 0)
+            {
+                if (selected.Count == 0) return;
+                var et = new Dictionary<string, object>();
+                et["text"] = FocusEndings[0];
+                et["category"] = "ending";
+                et["tags"] = new List<object>();
+                selected.Add(et);
+                RefreshFocusPlayerLine();
+                LayoutBubble();
+                return;
+            }
+            string ecur = J.GetStr(selected[ei], "text");
+            int eci = Array.IndexOf(FocusEndings, ecur);
+            if (eci < 0) eci = 0;
+            int eni = eci + dir;
+            if (eni < 0) eni = FocusEndings.Length - 1;
+            if (eni >= FocusEndings.Length) eni = 0;
+            var etoken = new Dictionary<string, object>();
+            etoken["text"] = FocusEndings[eni];
+            etoken["category"] = "ending";
+            etoken["tags"] = new List<object>();
+            selected[ei] = etoken;
+            RefreshFocusPlayerLine();
+            LayoutBubble();
+            return;
+        }
         int pi = FocusParticleIndex();
         if (pi < 0) return;
         string cur = J.GetStr(selected[pi], "text");
