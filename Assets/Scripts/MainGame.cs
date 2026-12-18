@@ -1434,7 +1434,7 @@ public class MainGame : MonoBehaviour
         var tbRt = topBand.rectTransform;
         tbRt.anchorMin = new Vector2(0, 1); tbRt.anchorMax = new Vector2(1, 1);
         tbRt.offsetMin = new Vector2(0, -S.topBarHeight); tbRt.offsetMax = Vector2.zero;
-        MkButton(top, "🗺 マップ", 16, 16, 8, 120, 40, ShowMap, "MapButton");
+        AttachHoverPop(MkButton(top, "🗺 マップ", 16, 16, 8, 120, 40, ShowMap, "MapButton"), 1.045f, 1.025f);
         var titleLbl = MkLabel(top, "ことばを紡ぐ恋愛シミュレーション", 18, new Color(1, 1, 1, 1f), 148, 14, 420, 26, TextAnchor.UpperLeft, "GameTitleLabel");
         titleLbl.raycastTarget = false;
         AddOutline(titleLbl, new Color(0, 0, 0, 0.55f), 1.5f);
@@ -1458,7 +1458,7 @@ public class MainGame : MonoBehaviour
         var funFill = MkRect(funPill.transform, new Color(1f, 0.75f, 0.3f), 10, 30, S.statusPillWidth - 20f, 6, "FunBarFill");
         funFill.raycastTarget = false;
         funFillRt = funFill.rectTransform;
-        MkButtonA(top, "📖 思い出", 15, 1084, 8, 96, 40, ToggleBacklog, 1, 1, "BacklogButton");
+        AttachHoverPop(MkButtonA(top, "📖 思い出", 15, 1084, 8, 96, 40, ToggleBacklog, 1, 1, "BacklogButton"), 1.045f, 1.025f);
         currentPart = UiPart.None; // v43
 
         BuildTimerBar();
@@ -1541,6 +1541,7 @@ public class MainGame : MonoBehaviour
         dialogueLabel.resizeTextForBestFit = false;
         AddShadowFx(dialogueLabel, new Color(0, 0, 0, 0.15f), 1f);
         nextButton = MkButton(pt, "つぎへ ▼", S.nextButtonFontSize, S.bubbleX + S.bubbleWidth - S.bubblePadding - S.nextButtonWidth, S.bubbleY + S.bubbleHeight - 12 - S.nextButtonHeight, S.nextButtonWidth, S.nextButtonHeight, OnNext, "NextButton");
+        AttachHoverPop(nextButton, 1.06f, 1.03f, 0.2f); // v69: 主ボタンは中くらい
         DedupeButton("NextButton", nextButton); // v42: 2個目の「つぎへ」を残さない
 
         // v62: 場面Bの発言UI（下段全体）。上端に質問を1行残し、下は
@@ -1573,7 +1574,7 @@ public class MainGame : MonoBehaviour
         chipButtons[2] = MkButtonA(at, "削除", 15, S.askPanelX + 108, S.askPanelY + 88, 64, 30, DeleteChip, 1, 1, "ChipDeleteButton");
         chipButtons[3] = MkButtonA(at, "↩ 一つ戻す", 14, S.askPanelX + 176, S.askPanelY + 88, 118, 30, UndoLast, 1, 1, "ChipUndoButton");
         chipButtons[4] = MkButtonA(at, "全解除", 15, S.askPanelX + 298, S.askPanelY + 88, 146, 30, ClearSelected, 1, 1, "ChipClearButton");
-        foreach (var cb in chipButtons) LightButton(cb);
+        foreach (var cb in chipButtons) { LightButton(cb); AttachHoverPop(cb, 1.03f, 1.015f, 0.15f); } // v69: 密集ボタンはごく弱
         var sentenceBg = MkRectA(at, new Color(1, 1, 1, 0.08f), S.askPanelX + 16, S.askPanelY + 126, S.chipsAreaWidth + 8f, 64, 1, 1, "SentenceBg");
         sentenceBgImg = sentenceBg;
         sentenceBg.raycastTarget = false;
@@ -1582,6 +1583,7 @@ public class MainGame : MonoBehaviour
         AddOutline(sentenceLabel, new Color(0, 0, 0, 0.5f), 1f);
         speakButton = MkButtonA(at, "✨ 発言する ▶", S.speakButtonFontSize, S.askPanelX + 20, S.askPanelY + 198, S.speakButtonWidth, S.speakButtonHeight, () => DoSpeak(false), 1, 1, "SpeakButton");
         speakButton.GetComponent<Image>().color = new Color(0.20f, 0.42f, 0.24f); // v25: 色だけはシーンでも上書きする（白文字のコントラストのため。位置・大きさは変えない）
+        AttachHoverPop(speakButton, 1.06f, 1.03f, 0.2f); // v69: 主ボタンは中くらい
         currentPart = UiPart.Palette; // v43
         var palPanel = MkPanelA(at, PanelCol(S.palettePanelColorOverride, S.palettePanelColor, S.paletteLocked, new Color(0.98f, 0.96f, 0.90f, 0.97f)), S.paletteX, S.paletteY, S.paletteWidth, S.paletteHeight, 0, 0, "PalettePanel"); // v55: パネル専用色
         palPanel.raycastTarget = false;
@@ -1596,11 +1598,13 @@ public class MainGame : MonoBehaviour
         // パレットのページ送り（ヒント文と重ならない右側）
         pagePrevButton = MkButtonA(at, "◀", 14, S.paletteX + 604, S.paletteY + 212, 36, 24, () => ChangePalettePage(-1), 0, 0, "PalettePrevButton");
         LightButton(pagePrevButton);
+        AttachHoverPop(pagePrevButton, 1.03f, 1.015f, 0.15f);
         palettePageLabel = MkLabelA(at, "1 / 1", 14, new Color(0.32f, 0.28f, 0.22f), S.paletteX + 644, S.paletteY + 212, 56, 28, 0, 0, TextAnchor.MiddleCenter, "PalettePageLabel");
         palettePageLabel.color = new Color(0.32f, 0.28f, 0.22f); // v25: シーン再利用時も色を直す
         palettePageLabel.raycastTarget = false;
         pageNextButton = MkButtonA(at, "▶", 14, S.paletteX + 704, S.paletteY + 212, 36, 24, () => ChangePalettePage(1), 0, 0, "PaletteNextButton");
         LightButton(pageNextButton);
+        AttachHoverPop(pageNextButton, 1.03f, 1.015f, 0.15f);
         askGroup.SetActive(false);
         currentPart = UiPart.None; // v43
     }
@@ -1632,10 +1636,12 @@ public class MainGame : MonoBehaviour
         LightButton(convB);
         searchConvertButton = convB; // v62: 強制配置用
         SetRectForce(convB.GetComponent<RectTransform>(), x + w + 8, y, S.searchButtonWidth, h);
+        AttachHoverPop(convB, 1.04f, 1.02f); // v69: 選択肢は中弱
         var freeB = MkButtonA(parent, "そのまま使う", S.searchButtonFontSize, x + w + 8 + S.searchButtonWidth + 8, y, S.searchButtonWidth, h, () => AddFreeWord(), 0, 0, "SearchFreeButton");
         LightButton(freeB);
         searchFreeButton = freeB; // v62: 強制配置用
         SetRectForce(freeB.GetComponent<RectTransform>(), x + w + 8 + S.searchButtonWidth + 8, y, S.searchButtonWidth, h);
+        AttachHoverPop(freeB, 1.04f, 1.02f);
     }
 
     // 打った文字を語彙の単語列に変換して、発言のチップとして追加する。
@@ -1797,7 +1803,7 @@ public class MainGame : MonoBehaviour
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
         scroll.viewport = vrt;
         scroll.content = backlogContent;
-        MkButtonA(pt, "閉じる", 15, 16, 664, 120, 40, ToggleBacklog, 0, 0, "BacklogCloseButton");
+        AttachHoverPop(MkButtonA(pt, "閉じる", 15, 16, 664, 120, 40, ToggleBacklog, 0, 0, "BacklogCloseButton"), 1.045f, 1.025f);
         backlogPanel.SetActive(false);
     }
 
@@ -1846,8 +1852,8 @@ public class MainGame : MonoBehaviour
         var card = MkPanel(pt, new Color(0.10f, 0.12f, 0.20f, 0.97f), 340, 100, 600, 520, "ResultCard");
         resultTitleLabel = MkLabel(card.transform, "", 28, new Color(1f, 0.97f, 0.9f), 40, 28, 520, 44, TextAnchor.MiddleCenter, "ResultTitleLabel");
         resultBodyLabel = MkLabel(card.transform, "", 17, new Color(0.95f, 0.96f, 1f), 40, 92, 520, 330, TextAnchor.UpperLeft, "ResultBodyLabel");
-        MkButton(card.transform, "🗺 マップに戻る", 18, 60, 444, 200, 48, () => { resultScreen.SetActive(false); ShowMap(); }, "ResultToMapButton");
-        MkButton(card.transform, "🔁 もう一周する", 18, 340, 444, 200, 48, () => { resultScreen.SetActive(false); EnterStage(J.GetStr(currentStage, "id")); }, "ResultRetryButton");
+        AttachHoverPop(MkButton(card.transform, "🗺 マップに戻る", 18, 60, 444, 200, 48, () => { resultScreen.SetActive(false); ShowMap(); }, "ResultToMapButton"), 1.06f, 1.03f, 0.2f);
+        AttachHoverPop(MkButton(card.transform, "🔁 もう一周する", 18, 340, 444, 200, 48, () => { resultScreen.SetActive(false); EnterStage(J.GetStr(currentStage, "id")); }, "ResultRetryButton"), 1.06f, 1.03f, 0.2f);
         resultScreen.SetActive(false);
         preserveLayout = saved;
     }
@@ -1869,18 +1875,18 @@ public class MainGame : MonoBehaviour
         SetRectStretch(catGo.GetComponent<RectTransform>(), 0, 0, 0, 0);
         teachCatGroup = catGo;
         var cg = catGo.transform;
-        MkButton(cg, "もの・こと", 18, 36, 150, 264, 64, () => TeachPickCategory("target"), "TeachCatTarget");
-        MkButton(cg, "気持ち・様子", 18, 320, 150, 264, 64, () => TeachPickCategory("emotion"), "TeachCatEmotion");
-        MkButton(cg, "すること", 18, 36, 226, 264, 64, () => TeachPickCategory("action"), "TeachCatAction");
-        MkButton(cg, "つなぎ言葉・その他", 18, 320, 226, 264, 64, () => TeachPickCategory("connect"), "TeachCatConnect");
+        AttachHoverPop(MkButton(cg, "もの・こと", 18, 36, 150, 264, 64, () => TeachPickCategory("target"), "TeachCatTarget"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(cg, "気持ち・様子", 18, 320, 150, 264, 64, () => TeachPickCategory("emotion"), "TeachCatEmotion"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(cg, "すること", 18, 36, 226, 264, 64, () => TeachPickCategory("action"), "TeachCatAction"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(cg, "つなぎ言葉・その他", 18, 320, 226, 264, 64, () => TeachPickCategory("connect"), "TeachCatConnect"), 1.04f, 1.02f);
         var sentGo = FindOrNew(ct, "TeachSentGroup");
         SetRectStretch(sentGo.GetComponent<RectTransform>(), 0, 0, 0, 0);
         teachSentGroup = sentGo;
         var sg = sentGo.transform;
-        MkButton(sg, "良い・好きな感じ", 18, 36, 150, 548, 56, () => TeachPickSentiment("positive"), "TeachSentPositive");
-        MkButton(sg, "普通・どちらでもない", 18, 36, 218, 548, 56, () => TeachPickSentiment("none"), "TeachSentNone");
-        MkButton(sg, "悪い・嫌いな感じ", 18, 36, 286, 548, 56, () => TeachPickSentiment("negative"), "TeachSentNegative");
-        MkButton(ct, "やめておく", 16, 36, 386, 180, 48, () => FinishTeach(false), "TeachSkipButton");
+        AttachHoverPop(MkButton(sg, "良い・好きな感じ", 18, 36, 150, 548, 56, () => TeachPickSentiment("positive"), "TeachSentPositive"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(sg, "普通・どちらでもない", 18, 36, 218, 548, 56, () => TeachPickSentiment("none"), "TeachSentNone"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(sg, "悪い・嫌いな感じ", 18, 36, 286, 548, 56, () => TeachPickSentiment("negative"), "TeachSentNegative"), 1.04f, 1.02f);
+        AttachHoverPop(MkButton(ct, "やめておく", 16, 36, 386, 180, 48, () => FinishTeach(false), "TeachSkipButton"), 1.045f, 1.025f);
         teachScreen.SetActive(false);
         preserveLayout = saved;
     }
@@ -1967,7 +1973,7 @@ public class MainGame : MonoBehaviour
             dim.raycastTarget = false;
             MkLabelWide(pt, "ことばを紡ぐ恋愛シミュレーション", 52, new Color(1f, 0.97f, 0.9f), 218, 72, TextAnchor.MiddleCenter, "TitleMainLabel");
             MkLabelWide(pt, "〜 プロトタイプ2 〜　5つの地域で、ことばを組み合わせて物語を紡ごう", 20, new Color(0.9f, 0.93f, 1f), 300, 30, TextAnchor.MiddleCenter, "TitleSubLabel");
-            MkButton(pt, "おわる", 16, 560, 436, 160, 40, () => Application.Quit(), "TitleQuitButton");
+            AttachHoverPop(MkButton(pt, "おわる", 16, 560, 436, 160, 40, () => Application.Quit(), "TitleQuitButton"), 1.045f, 1.025f);
         }
 
         // 描かれた「ゲームスタート」に重ねる透明ボタン。
@@ -2008,8 +2014,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v68 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v68 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v69 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v69 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -2079,6 +2085,25 @@ public class MainGame : MonoBehaviour
             if (onExit != null) onExit();
         });
         trigger.triggers.Add(exit);
+    }
+
+    // v69: ボタンに重要度別のホバー拡大を付ける。
+    // pivot が隅のボタンでも中心から膨らむよう、ホバー開始時に中心へ補正する
+    // （LayoutBubble 等が配置し直しても、次のホバーで再補正される）。
+    private void AttachHoverPop(Button btn, float peak, float settle, float duration = 0.18f)
+    {
+        if (btn == null) return;
+        var rt = btn.GetComponent<RectTransform>();
+        AddHoverPop(btn.gameObject, rt, peak, settle, duration, delegate
+        {
+            float scale = rt.localScale.x;
+            Vector2 center = rt.anchoredPosition
+                + new Vector2((0.5f - rt.pivot.x) * rt.sizeDelta.x,
+                              (0.5f - rt.pivot.y) * rt.sizeDelta.y) * scale;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = center;
+            rt.transform.SetAsLastSibling();
+        });
     }
 
     // v64: シーンに生成済みの旧タイトル部品があれば非表示にする
@@ -3448,6 +3473,7 @@ public class MainGame : MonoBehaviour
                 RefreshTabs();
                 RenderPaletteGrid();
             });
+            AttachHoverPop(tab, 1.03f, 1.015f, 0.15f); // v69: 密集ボタンはごく弱
             tabButtons.Add(new KeyValuePair<string, Button>(catId, tab));
             x += tw + 6f;
         }
@@ -3574,6 +3600,7 @@ public class MainGame : MonoBehaviour
             selectedCounts.TryGetValue(text, out selCount);
             var token = w;
             var b = MkButton(paletteArea, text, wordFont, 0, 0, 60, 34, () => AddWord(token));
+            AttachHoverPop(b, 1.03f, 1.015f, 0.15f); // v69: 星には付けない（親と二重に膨らむため）
             paletteButtons.Add(new KeyValuePair<string, Button>(text, b));
             var img = b.GetComponent<Image>();
             // v26: 単語ボタンは白背景＋黒文字にする。選ばれている単語は淡い緑で示す。
@@ -3702,6 +3729,7 @@ public class MainGame : MonoBehaviour
             int idx = i;
             // カード本体を押すと選択（◀▶で並べ替え）、右端の × で削除
             var chip = MkButton(chipsGroup, text, font, x, y, 60, chipH, () => { selectedChip = idx; RefreshSentence(); });
+            AttachHoverPop(chip, 1.03f, 1.015f, 0.15f); // v69: ×には付けない（親と二重に膨らむため）
             var label = chip.GetComponentInChildren<Text>();
             // v26: チップも白背景＋黒文字にする（暗い発言パネルの上で、白いチップがよく見える）
             if (label != null) label.color = new Color(0.22f, 0.18f, 0.14f, 1f);
