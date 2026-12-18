@@ -2111,8 +2111,9 @@ public class MainGame : MonoBehaviour
             }
             else sb.Append(t);
         }
-        if (focusTypeBuffer.Length > 0)
-            sb.Append("<color=#BEE1FF>").Append(focusTypeBuffer).Append("</color><color=#AAD2F5>|</color>");
+        string composing = Input.compositionString ?? "";
+        if (focusTypeBuffer.Length > 0 || composing.Length > 0)
+            sb.Append("<color=#BEE1FF>").Append(focusTypeBuffer).Append(composing).Append("</color><color=#AAD2F5>|</color>");
         sb.Append("」");
         focusPlayerLine.text = sb.ToString();
     }
@@ -3249,6 +3250,7 @@ public class MainGame : MonoBehaviour
                     RefreshFocusPlayerLine();
                 }
             }
+            if ((Input.compositionString ?? "").Length > 0) RefreshFocusPlayerLine();
             if (Input.GetMouseButtonDown(1)) DeleteLastFocusWord(); // 右クリックで消す
             float scroll = Input.mouseScrollDelta.y;
             if (scroll > 0.01f) CycleFocusParticle(-1);
@@ -3300,6 +3302,7 @@ public class MainGame : MonoBehaviour
             activeQuestion = q;
             selected.Clear();
             focusTypeBuffer = "";
+            Input.imeCompositionMode = IMECompositionMode.On; // 日本語入力を有効にする
             apologyStreak = 0;
             SetSpeaker(true);
             personalityLabel.text = FocusInnerVoice("ask");
