@@ -2008,9 +2008,77 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v66 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v66 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v67 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v67 (Unity版)";
         versionLabel.fontSize = 13;
+    }
+
+    // v67: ボタンのホバー拡大アニメーション（重要度で強さを変える）。
+    // 強い版（タイトルスタート等の主ボタン）: peak 1.10 / settle 1.05
+    // 弱い版（マップ上部の補助ボタン等）: peak 1.045 / settle 1.025
+    // 一度少し行き過ぎてから落ち着く「ぎゅんっ」という動き。
+    private System.Collections.IEnumerator AnimateHoverPop(RectTransform target,
+        float peak, float settle, float duration, bool on)
+    {
+        float start = target.localScale.x;
+        float t = 0f;
+        while (t < duration)
+        {
+            t += Time.unscaledDeltaTime;
+            float u = Mathf.Clamp01(t / duration);
+            float scale;
+            if (on)
+            {
+                if (u < 0.55f)
+                {
+                    float k = u / 0.55f;
+                    k = 1f - (1f - k) * (1f - k);
+                    scale = Mathf.Lerp(start, peak, k);
+                }
+                else
+                {
+                    float k = (u - 0.55f) / 0.45f;
+                    k = k * k * (3f - 2f * k);
+                    scale = Mathf.Lerp(peak, settle, k);
+                }
+            }
+            else
+            {
+                float k = 1f - (1f - u) * (1f - u);
+                scale = Mathf.Lerp(start, 1f, k);
+            }
+            target.localScale = new Vector3(scale, scale, 1f);
+            yield return null;
+        }
+        float finalScale = on ? settle : 1f;
+        target.localScale = new Vector3(finalScale, finalScale, 1f);
+    }
+
+    private void AddHoverPop(GameObject go, RectTransform target,
+        float peak, float settle, float duration,
+        System.Action onEnter = null, System.Action onExit = null)
+    {
+        var trigger = GetOrAdd<EventTrigger>(go);
+        trigger.triggers.Clear();
+        Coroutine anim = null;
+        var enter = new EventTrigger.Entry();
+        enter.eventID = EventTriggerType.PointerEnter;
+        enter.callback.AddListener(delegate
+        {
+            if (onEnter != null) onEnter();
+            if (anim != null) StopCoroutine(anim);
+            anim = StartCoroutine(AnimateHoverPop(target, peak, settle, duration, true));
+        });
+        trigger.triggers.Add(enter);
+        var exit = new EventTrigger.Entry();
+        exit.eventID = EventTriggerType.PointerExit;
+        exit.callback.AddListener(delegate
+        {
+            if (anim != null) StopCoroutine(anim);
+            anim = StartCoroutine(AnimateHoverPop(target, peak, settle, duration, false));
+            if (onExit != null) onExit();
+        });
+        trigger.triggers.Add(exit);
     }
 
     // v64: シーンに生成済みの旧タイトル部品があれば非表示にする
@@ -2028,8 +2096,22 @@ public class MainGame : MonoBehaviour
         var frameRect = GetOrAdd<RectTransform>(frameGo);
         frameRect.anchorMin = Vector2.zero;
         frameRect.anchorMax = Vector2.one;
+        frameRect.pivot = new Vector2(0.5f, 0.5f);
         frameRect.offsetMin = new Vector2(-6f, -6f);
         frameRect.offsetMax = new Vector2(6f, 6f);
+        frameRect.localScale = Vector3.one;
+        // 枠の内側をほんのり光らせて、ボタン自体が膨らむ感じにする
+        var fillGo = FindOrNew(frameGo.transform, "EdgeFill");
+        var fillImg = GetOrAdd<Image>(fillGo);
+        fillImg.sprite = null;
+        fillImg.color = new Color(1f, 0.85f, 0.45f, 0.13f);
+        fillImg.raycastTarget = false;
+        var fillRect = fillGo.GetComponent<RectTransform>();
+        fillRect.anchorMin = Vector2.zero;
+        fillRect.anchorMax = Vector2.one;
+        fillRect.offsetMin = Vector2.zero;
+        fillRect.offsetMax = Vector2.zero;
+        fillGo.transform.SetAsFirstSibling();
         var frameColor = new Color(1f, 0.85f, 0.45f, 0.9f);
         AddTitleFrameEdge(frameRect, "EdgeTop", new Vector2(0f, 1f), new Vector2(1f, 1f),
             new Vector2(0f, -4f), Vector2.zero, frameColor);
@@ -2041,16 +2123,10 @@ public class MainGame : MonoBehaviour
             new Vector2(-4f, 0f), Vector2.zero, frameColor);
         frameGo.SetActive(false);
 
-        var trigger = GetOrAdd<EventTrigger>(startBtn.gameObject);
-        trigger.triggers.Clear();
-        var enter = new EventTrigger.Entry();
-        enter.eventID = EventTriggerType.PointerEnter;
-        enter.callback.AddListener(delegate { frameGo.SetActive(true); });
-        trigger.triggers.Add(enter);
-        var exit = new EventTrigger.Entry();
-        exit.eventID = EventTriggerType.PointerExit;
-        exit.callback.AddListener(delegate { frameGo.SetActive(false); });
-        trigger.triggers.Add(exit);
+        // 主ボタンなので強めの「ぎゅんっ」（透明ボタンのため枠と光を拡大する）
+        AddHoverPop(startBtn.gameObject, frameRect, 1.10f, 1.05f, 0.22f,
+            delegate { frameGo.SetActive(true); },
+            delegate { frameGo.SetActive(false); });
     }
 
     private void AddTitleFrameEdge(RectTransform parent, string objName, Vector2 anchorMin, Vector2 anchorMax,
@@ -2369,6 +2445,19 @@ public class MainGame : MonoBehaviour
         }
         SetRectA(resetBtn.GetComponent<RectTransform>(), 1, 1, AnchorX(1, 996, 132), 10, 132, 36);
         SetRectA(titleBtn.GetComponent<RectTransform>(), 1, 1, AnchorX(1, 1140, 120), 10, 120, 36);
+        // 補助ボタンなので弱めの拡大（主役のプレートより目立たせない）。
+        // 中心から膨らむよう pivot を中央にし、位置を補正する。
+        foreach (var hb in new Button[] { resetBtn, titleBtn })
+        {
+            var hrt = hb.GetComponent<RectTransform>();
+            float hw = hrt.sizeDelta.x, hh = hrt.sizeDelta.y;
+            float rightDist = -hrt.anchoredPosition.x;
+            float topDist = -hrt.anchoredPosition.y;
+            hrt.pivot = new Vector2(0.5f, 0.5f);
+            hrt.anchoredPosition = new Vector2(-(rightDist + hw / 2f), -(topDist + hh / 2f));
+            hrt.localScale = Vector3.one;
+            AddHoverPop(hb.gameObject, hrt, 1.045f, 1.025f, 0.18f);
+        }
 
         foreach (var s in stages)
         {

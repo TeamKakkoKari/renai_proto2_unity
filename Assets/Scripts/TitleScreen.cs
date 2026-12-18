@@ -106,11 +106,11 @@ public class TitleScreen : MonoBehaviour
         var trigger = buttonGo.AddComponent<EventTrigger>();
         var enter = new EventTrigger.Entry();
         enter.eventID = EventTriggerType.PointerEnter;
-        enter.callback.AddListener(delegate(BaseEventData data) { SetHoverFrameVisible(true); });
+        enter.callback.AddListener(delegate(BaseEventData data) { OnHoverEnter(); });
         trigger.triggers.Add(enter);
         var exit = new EventTrigger.Entry();
         exit.eventID = EventTriggerType.PointerExit;
-        exit.callback.AddListener(delegate(BaseEventData data) { SetHoverFrameVisible(false); });
+        exit.callback.AddListener(delegate(BaseEventData data) { OnHoverExit(); });
         trigger.triggers.Add(exit);
         buttonRect = buttonGo.GetComponent<RectTransform>();
         SetupRect(buttonRect);
@@ -121,8 +121,20 @@ public class TitleScreen : MonoBehaviour
         var frameRect = hoverFrame.AddComponent<RectTransform>();
         frameRect.anchorMin = Vector2.zero;
         frameRect.anchorMax = Vector2.one;
+        frameRect.pivot = new Vector2(0.5f, 0.5f);
         frameRect.offsetMin = new Vector2(-6f, -6f);
         frameRect.offsetMax = new Vector2(6f, 6f);
+        // 枠の内側をほんのり光らせて、ボタン自体が膨らむ感じにする
+        var fillGo = new GameObject("Fill");
+        fillGo.transform.SetParent(hoverFrame.transform, false);
+        var fillImage = fillGo.AddComponent<Image>();
+        fillImage.color = new Color(1f, 0.85f, 0.45f, 0.13f);
+        fillImage.raycastTarget = false;
+        var fillRect = fillGo.GetComponent<RectTransform>();
+        fillRect.anchorMin = Vector2.zero;
+        fillRect.anchorMax = Vector2.one;
+        fillRect.offsetMin = Vector2.zero;
+        fillRect.offsetMax = Vector2.zero;
         var frameColor = new Color(1f, 0.85f, 0.45f, 0.9f);
         AddFrameEdge(frameRect, new Vector2(0f, 1f), new Vector2(1f, 1f),
             new Vector2(0f, -4f), Vector2.zero, frameColor); // 上
@@ -186,9 +198,62 @@ public class TitleScreen : MonoBehaviour
         rect.offsetMax = offsetMax;
     }
 
-    private void SetHoverFrameVisible(bool visible)
+    private Coroutine hoverAnim;
+
+    private void OnHoverEnter()
     {
-        if (hoverFrame != null) hoverFrame.SetActive(visible);
+        if (hoverFrame == null) return;
+        hoverFrame.SetActive(true);
+        if (hoverAnim != null) StopCoroutine(hoverAnim);
+        hoverAnim = StartCoroutine(AnimateHoverPop(true));
+    }
+
+    private void OnHoverExit()
+    {
+        if (hoverFrame == null) return;
+        if (hoverAnim != null) StopCoroutine(hoverAnim);
+        hoverAnim = StartCoroutine(AnimateHoverPop(false));
+    }
+
+    // v67: 主ボタンなので強めの「ぎゅんっ」。透明ボタンのため枠と光を拡大する。
+    // 一度1.10倍まで膨らんで1.05倍に落ち着き、外すと等倍へ戻って枠を消す。
+    private System.Collections.IEnumerator AnimateHoverPop(bool on)
+    {
+        var rect = hoverFrame.GetComponent<RectTransform>();
+        float start = rect.localScale.x;
+        float duration = on ? 0.22f : 0.18f;
+        float t = 0f;
+        while (t < duration)
+        {
+            t += Time.unscaledDeltaTime;
+            float u = Mathf.Clamp01(t / duration);
+            float scale;
+            if (on)
+            {
+                if (u < 0.55f)
+                {
+                    float k = u / 0.55f;
+                    k = 1f - (1f - k) * (1f - k);
+                    scale = Mathf.Lerp(start, 1.10f, k);
+                }
+                else
+                {
+                    float k = (u - 0.55f) / 0.45f;
+                    k = k * k * (3f - 2f * k);
+                    scale = Mathf.Lerp(1.10f, 1.05f, k);
+                }
+            }
+            else
+            {
+                float k = 1f - (1f - u) * (1f - u);
+                scale = Mathf.Lerp(start, 1f, k);
+            }
+            rect.localScale = new Vector3(scale, scale, 1f);
+            yield return null;
+        }
+        float finalScale = on ? 1.05f : 1f;
+        rect.localScale = new Vector3(finalScale, finalScale, 1f);
+        if (!on) hoverFrame.SetActive(false);
     }
 
     private void OnStartClicked()
