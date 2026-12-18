@@ -2624,8 +2624,9 @@ public class MainGame : MonoBehaviour
                     icx + Mathf.Cos(ang) * 27f, icy + Mathf.Sin(ang) * 27f, 12, 12, petal);
             }
             AddMapDecor(plate.transform, "ZoneMedalRing_" + sid, icx, icy, 52, 52, gold);
+            // アイコンの背景は透過（顔の切り抜きの透明部分からプレートが透ける）
             AddMapDecor(plate.transform, "ZoneMedalFace_" + sid, icx, icy, 46, 46,
-                new Color(1f, 1f, 1f, 0.86f));
+                new Color(1f, 1f, 1f, 0f));
             // v69: アイコンは地域モチーフではなく担当キャラの顔にする。
             // 立ち絵の顔まわりを円形に切り抜いてメダリオンへ入れる。
             // 素材が無い場合は従来のモチーフアイコンに戻る。
