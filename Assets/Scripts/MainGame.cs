@@ -4629,7 +4629,6 @@ public class MainGame : MonoBehaviour
             int ei = FocusEndingIndex();
             if (ei < 0)
             {
-                if (selected.Count == 0) return;
                 var et = new Dictionary<string, object>();
                 et["text"] = FocusEndings[0];
                 et["category"] = "ending";
@@ -4655,7 +4654,13 @@ public class MainGame : MonoBehaviour
             return;
         }
         int pi = FocusParticleIndex();
-        if (pi < 0) return;
+        if (pi < 0)
+        {
+            // 助詞がないときは文末の追加として扱う（言葉を選ぶ前でもスクロールで付く）
+            focusScrollEnding = true;
+            CycleFocusParticle(dir);
+            return;
+        }
         string cur = J.GetStr(selected[pi], "text");
         int ci = Array.IndexOf(FocusParticles, cur);
         if (ci < 0) ci = 1;
