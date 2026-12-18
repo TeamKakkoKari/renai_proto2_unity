@@ -2008,8 +2008,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v64 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v64 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v65 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v65 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -2070,7 +2070,7 @@ public class MainGame : MonoBehaviour
 
     private string StageDesc(Dictionary<string, object> s, Dictionary<string, object> ch)
     {
-        string desc = J.GetStr(s, "name") + "：" + J.GetStr(s, "description") + "\n登場キャラ: " + J.GetStr(ch, "name") + "（" + J.GetStr(ch, "personality") + "）";
+        string desc = J.GetStr(s, "name") + "：" + J.GetStr(s, "description") + "\n登場キャラ：" + J.GetStr(ch, "name") + "（" + J.GetStr(ch, "personality") + "）";
         string cid = J.GetStr(ch, "id");
         var phases = J.GetList(J.GetDict(stories, cid), "phases");
         if (phases.Count > 0)
@@ -2101,44 +2101,294 @@ public class MainGame : MonoBehaviour
         return new Vector2((0.5f + bp[0] / hCov) * 1280f, (0.5f - bp[1] / MapOrtho) * 720f);
     }
 
+    // v65: 新しいワールドマップ絵（world_map_fantasy.jpg）の地域位置に合わせた
+    // 名前プレートの中心（1280x720 設計座標）。未知のステージは従来の計算位置を使う。
+    private Vector2 MapPlateCenter(string stageId)
+    {
+        switch (stageId)
+        {
+            case "forest": return new Vector2(300f, 205f);
+            case "mine": return new Vector2(965f, 220f);
+            case "mystic_forest": return new Vector2(250f, 510f);
+            case "savanna": return new Vector2(640f, 565f);
+            case "city": return new Vector2(1015f, 505f);
+            default: return RegionCenter(stageId);
+        }
+    }
+
+    // 背景マップは画面中央基準で敷かれるため、プレートと当たり判定も中央基準にする。
+    // 画面比率が16:9からずれても、絵の地域とプレートの位置関係が保たれる。
+    private void SetRectCenter(RectTransform rt, Vector2 center, float w, float h)
+    {
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(center.x - 640f, 360f - center.y);
+        rt.sizeDelta = new Vector2(w, h);
+    }
+
+    // シーン生成済みの部品を再利用する場合、MkLabel / MkPanel は文字・色・位置を
+    // 上書きしない。マップ画面は新しい見た目を確実に出すため、ここで明示的に整える。
+    private void StyleMapLabel(Text t, string text, int size, Color color,
+        float x, float y, float w, float h, TextAnchor anchor)
+    {
+        t.text = text;
+        t.font = jpFont;
+        t.fontSize = size;
+        t.color = color;
+        t.alignment = anchor;
+        t.horizontalOverflow = HorizontalWrapMode.Wrap;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        t.raycastTarget = false;
+        SetRect(t.rectTransform, x, y, w, h);
+    }
+
+    private void StyleMapPanel(Image img, Color color, float x, float y, float w, float h, Sprite sprite)
+    {
+        img.sprite = sprite;
+        img.type = Image.Type.Sliced;
+        img.color = color;
+        img.raycastTarget = false;
+        SetRect(img.rectTransform, x, y, w, h);
+    }
+
+    private Image AddMapFrameEdge(Transform parent, string objName,
+        float x, float y, float w, float h, Color color)
+    {
+        var go = FindOrNew(parent, objName);
+        var img = GetOrAdd<Image>(go);
+        img.sprite = null;
+        img.color = color;
+        img.raycastTarget = false;
+        SetRect(img.rectTransform, x, y, w, h);
+        return img;
+    }
+
+    private void SetMapZoneHighlight(Image glow, Image plate, List<Image> edges, Color accent, bool on)
+    {
+        glow.color = new Color(accent.r, accent.g, accent.b, on ? 0.42f : 0.16f);
+        plate.color = on
+            ? new Color(0.07f, 0.09f, 0.18f, 0.94f)
+            : new Color(0.04f, 0.055f, 0.125f, 0.88f);
+        Color edge = Color.Lerp(accent, Color.white, on ? 0.35f : 0.15f);
+        edge.a = on ? 1f : 0.85f;
+        foreach (var e in edges) e.color = edge;
+    }
+
+    private void AddMapZoneHover(GameObject go, Image glow, Image plate, List<Image> edges,
+        Color accent, Dictionary<string, object> stage, Dictionary<string, object> ch)
+    {
+        var trigger = GetOrAdd<EventTrigger>(go);
+        trigger.triggers.Clear();
+        var enter = new EventTrigger.Entry();
+        enter.eventID = EventTriggerType.PointerEnter;
+        enter.callback.AddListener(delegate
+        {
+            if (mapInfoLabel != null) mapInfoLabel.text = StageDesc(stage, ch);
+            SetMapZoneHighlight(glow, plate, edges, accent, true);
+        });
+        trigger.triggers.Add(enter);
+        var exit = new EventTrigger.Entry();
+        exit.eventID = EventTriggerType.PointerExit;
+        exit.callback.AddListener(delegate { SetMapZoneHighlight(glow, plate, edges, accent, false); });
+        trigger.triggers.Add(exit);
+    }
+
+    // 立ち絵の顔〜上半身だけを切り取る範囲（RawImage の uvRect、原点は左下）。
+    private Rect MapPortraitUv(string stageId)
+    {
+        if (stageId == "mystic_forest") return new Rect(0.18f, 0.62f, 0.64f, 0.38f);
+        if (stageId == "savanna") return new Rect(0.03f, 0.58f, 0.94f, 0.42f);
+        return new Rect(0.05f, 0.58f, 0.90f, 0.42f);
+    }
+
     private void BuildMapScreen()
     {
-        var panel = MkPanelStretch(root, new Color(0.4f, 0.55f, 0.75f, 1f), "MapPanel");
+        // v65: マップ画面はシーン生成済みの旧配置に左右されず、新しい絵と
+        // プレート配置をコードで確定させる（リザルト画面と同じ方式）。
+        bool saved = preserveLayout;
+        preserveLayout = false;
+
+        var panel = MkPanelStretch(root, new Color(0.05f, 0.08f, 0.14f, 1f), "MapPanel");
+        panel.color = new Color(0.05f, 0.08f, 0.14f, 1f);
+        panel.raycastTarget = false;
         mapScreen = panel.gameObject;
         var pt = panel.transform;
+
         var bgGo = FindOrNew(pt, "MapBg");
         var bg = GetOrAdd<RawImage>(bgGo);
+        bg.color = Color.white;
         bg.raycastTarget = false;
-        SetCover(bg, LoadTex("res://assets/world_map_top.png"));
-        var header = MkPanelTopBand(pt, new Color(0.05f, 0.06f, 0.12f, 0.82f), 56, "MapHeader");
+        // v65: 5地域を描き込んだ新しいワールドマップ。素材が無い環境では旧マップへ戻す。
+        var mapTex = LoadTex("res://assets/world_map_fantasy.jpg");
+        if (mapTex == null) mapTex = LoadTex("res://assets/world_map_top.png");
+        SetCover(bg, mapTex);
+        bgGo.transform.SetAsFirstSibling();
+
+        // 絵の鮮やかさを残しつつ、プレートと上下の帯が読みやすくなる程度にだけ沈める。
+        var shade = MkRectStretch(pt, new Color(0.02f, 0.03f, 0.08f, 0.10f), "MapShade");
+        shade.sprite = null;
+        shade.color = new Color(0.02f, 0.03f, 0.08f, 0.10f);
+        shade.raycastTarget = false;
+        SetRectStretch(shade.rectTransform, 0, 0, 0, 0);
+        shade.transform.SetSiblingIndex(1);
+
+        var header = MkPanelTopBand(pt, new Color(0.03f, 0.045f, 0.10f, 0.88f), 56, "MapHeader");
+        header.sprite = null;
+        header.color = new Color(0.03f, 0.045f, 0.10f, 0.88f);
         header.raycastTarget = false;
-        MkLabel(header.transform, "🗺 行き先を選んでください", 22, Color.white, 20, 14, 800, 28, TextAnchor.UpperLeft, "MapHeaderLabel");
-        MkButtonA(header.transform, "好感度リセット", 13, 996, 10, 132, 36, ResetAffection, 1, 1, "MapResetButton");
-        MkButtonA(header.transform, "タイトルへ", 15, 1140, 10, 120, 36, ShowTitle, 1, 1, "MapToTitleButton");
+        var headerLine = AddMapFrameEdge(header.transform, "MapHeaderLine", 0, 54, 1280, 2,
+            new Color(0.96f, 0.77f, 0.42f, 0.75f));
+        headerLine.rectTransform.anchorMin = new Vector2(0f, 0f);
+        headerLine.rectTransform.anchorMax = new Vector2(1f, 0f);
+        headerLine.rectTransform.offsetMin = Vector2.zero;
+        headerLine.rectTransform.offsetMax = new Vector2(0f, 2f);
+        var headerLabel = MkLabel(header.transform, "行き先を選んでください", 23, Color.white,
+            22, 13, 700, 32, TextAnchor.UpperLeft, "MapHeaderLabel");
+        StyleMapLabel(headerLabel, "行き先を選んでください", 23, Color.white,
+            22, 13, 700, 32, TextAnchor.UpperLeft);
+
+        var resetBtn = MkButtonA(header.transform, "好感度リセット", 14, 996, 10, 132, 36,
+            ResetAffection, 1, 1, "MapResetButton");
+        var titleBtn = MkButtonA(header.transform, "タイトルへ", 15, 1140, 10, 120, 36,
+            ShowTitle, 1, 1, "MapToTitleButton");
+        foreach (var hb in new Button[] { resetBtn, titleBtn })
+        {
+            var himg = hb.GetComponent<Image>();
+            if (himg != null)
+            {
+                himg.sprite = ButtonSprite();
+                himg.type = Image.Type.Sliced;
+                himg.color = new Color(0.15f, 0.17f, 0.28f, 0.94f);
+                himg.raycastTarget = true;
+            }
+            var hcap = hb.GetComponentInChildren<Text>();
+            if (hcap != null)
+            {
+                hcap.color = Color.white;
+                hcap.alignment = TextAnchor.MiddleCenter;
+                hcap.raycastTarget = false;
+            }
+        }
+        SetRectA(resetBtn.GetComponent<RectTransform>(), 1, 1, AnchorX(1, 996, 132), 10, 132, 36);
+        SetRectA(titleBtn.GetComponent<RectTransform>(), 1, 1, AnchorX(1, 1140, 120), 10, 120, 36);
+
         foreach (var s in stages)
         {
             string sid = J.GetStr(s, "id");
+            var stage = s;
             var ch = CharForStage(sid);
-            string btnText = J.GetStr(s, "icon") + " " + J.GetStr(s, "name") + "\n" + J.GetStr(ch, "name");
-            Vector2 ctr = RegionCenter(sid);
-            var b = MkButton(pt, btnText, 17, ctr.x - 104, ctr.y - 31, 208, 62, () => EnterStage(sid), "Zone_" + sid);
-            // 地域ボタンは画面中央基準に置く（中央基準で表示される背景マップと常に一致させる）
-            if (!preserveLayout)
+            Vector2 center = MapPlateCenter(sid);
+            Color accent = HexColor(J.GetStr(ch, "accent"),
+                HexColor(J.GetStr(s, "color"), new Color(0.95f, 0.77f, 0.42f)));
+            Color accentLight = Color.Lerp(accent, Color.white, 0.38f);
+
+            const float plateW = 248f;
+            const float plateH = 80f;
+            float plateX = center.x - plateW / 2f;
+            float plateY = center.y - plateH / 2f;
+
+            var glow = MkPanel(pt, new Color(accent.r, accent.g, accent.b, 0.16f),
+                plateX - 8, plateY - 8, plateW + 16, plateH + 16, "ZoneGlow_" + sid);
+            StyleMapPanel(glow, new Color(accent.r, accent.g, accent.b, 0.16f),
+                plateX - 8, plateY - 8, plateW + 16, plateH + 16, RoundedSprite());
+            SetRectCenter(glow.rectTransform, center, plateW + 16, plateH + 16);
+
+            var plate = MkPanel(pt, new Color(0.04f, 0.055f, 0.125f, 0.88f),
+                plateX, plateY, plateW, plateH, "ZonePlate_" + sid);
+            StyleMapPanel(plate, new Color(0.04f, 0.055f, 0.125f, 0.88f),
+                plateX, plateY, plateW, plateH, ButtonSprite());
+            SetRectCenter(plate.rectTransform, center, plateW, plateH);
+
+            Color edgeColor = Color.Lerp(accent, Color.white, 0.15f);
+            edgeColor.a = 0.85f;
+            var edges = new List<Image>
             {
-                var brt = b.GetComponent<RectTransform>();
-                brt.anchorMin = new Vector2(0.5f, 0.5f);
-                brt.anchorMax = new Vector2(0.5f, 0.5f);
-                brt.pivot = new Vector2(0.5f, 0.5f);
-                brt.anchoredPosition = new Vector2(ctr.x - 640f, 360f - ctr.y);
+                AddMapFrameEdge(plate.transform, "ZoneFrameTop_" + sid, 10, 1, plateW - 20, 2, edgeColor),
+                AddMapFrameEdge(plate.transform, "ZoneFrameBottom_" + sid, 10, plateH - 3, plateW - 20, 2, edgeColor),
+                AddMapFrameEdge(plate.transform, "ZoneFrameLeft_" + sid, 1, 10, 2, plateH - 20, edgeColor),
+                AddMapFrameEdge(plate.transform, "ZoneFrameRight_" + sid, plateW - 3, 10, 2, plateH - 20, edgeColor),
+            };
+
+            var portraitFrame = MkPanel(plate.transform, accentLight, 7, 7, 66, 66,
+                "ZonePortraitFrame_" + sid);
+            StyleMapPanel(portraitFrame, accentLight, 7, 7, 66, 66, ButtonSprite());
+
+            var portraitBg = MkPanel(plate.transform,
+                new Color(accent.r, accent.g, accent.b, 0.30f), 9, 9, 62, 62,
+                "ZonePortraitBg_" + sid);
+            StyleMapPanel(portraitBg, new Color(accent.r, accent.g, accent.b, 0.30f),
+                9, 9, 62, 62, ButtonSprite());
+            var mask = GetOrAdd<Mask>(portraitBg.gameObject);
+            mask.showMaskGraphic = true;
+
+            var portraitGo = FindOrNew(portraitBg.transform, "ZonePortrait_" + sid);
+            var portrait = GetOrAdd<RawImage>(portraitGo);
+            portrait.texture = LoadTex(J.GetStr(ch, "portrait"));
+            portrait.uvRect = MapPortraitUv(sid);
+            portrait.color = Color.white;
+            portrait.raycastTarget = false;
+            SetRectStretch(portrait.rectTransform, 0, 0, 0, 0);
+
+            var stageLabel = MkLabel(plate.transform, J.GetStr(s, "name"), 19, Color.white,
+                82, 9, 158, 28, TextAnchor.UpperLeft, "ZoneStageLabel_" + sid);
+            StyleMapLabel(stageLabel, J.GetStr(s, "name"), 19, Color.white,
+                82, 9, 158, 28, TextAnchor.UpperLeft);
+            string charText = J.GetStr(ch, "name") + "  ・  " + J.GetStr(s, "race");
+            var charLabel = MkLabel(plate.transform, charText, 16, accentLight,
+                82, 43, 158, 24, TextAnchor.UpperLeft, "ZoneCharLabel_" + sid);
+            StyleMapLabel(charLabel, charText, 16, accentLight,
+                82, 43, 158, 24, TextAnchor.UpperLeft);
+
+            // 当たり判定はプレートより広く取り、地域の絵そのものを押せる感覚にする。
+            // 見た目はプレート側が担当するので、ボタン自体は透明にする。
+            var b = MkButton(pt, "", 17, center.x - 150, center.y - 75, 300, 150,
+                () => EnterStage(sid), "Zone_" + sid);
+            SetRectCenter(b.GetComponent<RectTransform>(), center, 300, 150);
+            var bimg = b.GetComponent<Image>();
+            if (bimg != null)
+            {
+                bimg.sprite = null;
+                bimg.color = new Color(1f, 1f, 1f, 0f);
+                bimg.raycastTarget = true;
             }
-            AddPointerEnter(b.gameObject, () => { mapInfoLabel.text = StageDesc(s, ch); });
+            b.targetGraphic = bimg;
+            b.transition = Selectable.Transition.None;
+            var nav = b.navigation;
+            nav.mode = Navigation.Mode.None;
+            b.navigation = nav;
+            var cap = b.GetComponentInChildren<Text>();
+            if (cap != null)
+            {
+                cap.text = "";
+                cap.raycastTarget = false;
+            }
+            AddMapZoneHover(b.gameObject, glow, plate, edges, accent, stage, ch);
         }
-        var info = MkPanelBottomBand(pt, new Color(0.05f, 0.06f, 0.12f, 0.82f), 72, "MapInfoBar");
+
+        var info = MkPanelBottomBand(pt, new Color(0.03f, 0.045f, 0.10f, 0.90f), 84, "MapInfoBar");
+        info.sprite = null;
+        info.color = new Color(0.03f, 0.045f, 0.10f, 0.90f);
         info.raycastTarget = false;
-        mapInfoLabel = MkLabel(info.transform, "地域にカーソルを合わせると説明が出ます。クリックでその地域へ出発します。", 16, new Color(0.95f, 0.96f, 1f), 20, 10, 1240, 56, TextAnchor.UpperLeft, "MapInfoLabel");
-        SetRectStretch(mapInfoLabel.rectTransform, 20, 10, 20, 6);
-        FitText(mapInfoLabel, 11, 16);
+        var infoLine = AddMapFrameEdge(info.transform, "MapInfoLine", 0, 0, 1280, 2,
+            new Color(0.96f, 0.77f, 0.42f, 0.75f));
+        infoLine.rectTransform.anchorMin = new Vector2(0f, 1f);
+        infoLine.rectTransform.anchorMax = new Vector2(1f, 1f);
+        infoLine.rectTransform.offsetMin = new Vector2(0f, -2f);
+        infoLine.rectTransform.offsetMax = Vector2.zero;
+        mapInfoLabel = MkLabel(info.transform,
+            "地域にカーソルを合わせると説明が出ます。クリックでその地域へ出発します。",
+            15, new Color(0.95f, 0.96f, 1f), 22, 9, 1236, 68,
+            TextAnchor.UpperLeft, "MapInfoLabel");
+        StyleMapLabel(mapInfoLabel,
+            "地域にカーソルを合わせると説明が出ます。クリックでその地域へ出発します。",
+            15, new Color(0.95f, 0.96f, 1f), 22, 9, 1236, 68, TextAnchor.UpperLeft);
+        mapInfoLabel.lineSpacing = 1.05f;
+        SetRectStretch(mapInfoLabel.rectTransform, 22, 9, 22, 7);
+        FitText(mapInfoLabel, 11, 15);
+
         mapScreen.SetActive(false);
+        preserveLayout = saved;
     }
 
     private void ShowTitle()
