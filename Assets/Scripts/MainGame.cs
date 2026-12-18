@@ -1800,6 +1800,9 @@ public class MainGame : MonoBehaviour
         focusPlayerLine = MkLabel(root, "", 31, Color.white,
             64, 600, 980, 44, TextAnchor.UpperLeft, "FocusPlayerLine");
         AddOutline(focusPlayerLine, new Color(0.06f, 0.09f, 0.13f, 0.95f), 2f);
+        // preserveLayout 時は MkLabel の配置が省略されるため、強制配置する
+        SetRectForce(focusPlayerName.rectTransform, 176, 492, 300, 34);
+        SetRectForce(focusPlayerLine.rectTransform, 64, 600, 980, 44);
         focusPlayerName.gameObject.SetActive(false);
         focusPlayerLine.gameObject.SetActive(false);
         // 浮かぶ言葉（5個）。位置は右側に散らす（完成イラストの配置）
@@ -1814,6 +1817,8 @@ public class MainGame : MonoBehaviour
             b.GetComponent<Image>().color = new Color(1f, 0.99f, 0.96f, 0.94f);
             var cap = b.GetComponentInChildren<Text>();
             if (cap != null) cap.color = new Color(0.20f, 0.17f, 0.14f);
+            SetRectForce(b.GetComponent<RectTransform>(), slots[i][0], slots[i][1], 168, 46);
+            ForceCaptionStretch(b);
             b.gameObject.SetActive(false);
             focusWordButtons.Add(b);
             focusWordTexts.Add("");
@@ -1837,6 +1842,8 @@ public class MainGame : MonoBehaviour
         focusSpeakButton = MkButton(root, "発言する", 23, 1058, 640, 168, 52,
             () => OnFocusSpeak(), "FocusSpeakButton");
         focusSpeakButton.GetComponent<Image>().color = new Color(0.34f, 0.55f, 0.38f, 1f);
+        SetRectForce(focusSpeakButton.GetComponent<RectTransform>(), 1058, 640, 168, 52);
+        ForceCaptionStretch(focusSpeakButton);
         focusSpeakButton.gameObject.SetActive(false);
     }
 
@@ -1913,6 +1920,20 @@ public class MainGame : MonoBehaviour
             SetRectForce(personalityLabel.rectTransform, 852, 80, 308, 92);
         }
         RefreshFocusAskUi(showFocus);
+    }
+
+    // ボタンのキャプションを全面に広げる（preserveLayout 時の配置省略対策）。
+    private void ForceCaptionStretch(Button b)
+    {
+        var cap = b.GetComponentInChildren<Text>();
+        if (cap == null) return;
+        var rt = cap.rectTransform;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = Vector2.zero;
+        cap.alignment = TextAnchor.MiddleCenter;
     }
 
     // 質問中だけ浮かぶ言葉・プレイヤーのセリフ・発言ボタン・スクロールキーを出す。
