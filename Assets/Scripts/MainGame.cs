@@ -2383,7 +2383,19 @@ public class MainGame : MonoBehaviour
         return img;
     }
 
-    // 地域モチーフのアイコン。キャラは行ってからのお楽しみなので出さない。
+    // 立ち絵の中で顔まわりが占める範囲（UV座標、下原点）。
+    private Rect MapFaceUv(string sid)
+    {
+        switch (sid)
+        {
+            case "mine": return new Rect(0.22f, 0.70f, 0.56f, 0.28f);
+            case "mystic_forest": return new Rect(0.28f, 0.74f, 0.44f, 0.22f);
+            case "savanna": return new Rect(0.20f, 0.70f, 0.60f, 0.30f);
+            default: return new Rect(0.20f, 0.70f, 0.60f, 0.28f);
+        }
+    }
+
+    // 地域モチーフのアイコン（顔素材が無い場合のフォールバック）。
     private void AddMapIcon(Transform plate, string sid, float cx, float cy, Color accent, Color accentDark)
     {
         Color white = new Color(1f, 1f, 1f, 0.92f);
@@ -2614,7 +2626,41 @@ public class MainGame : MonoBehaviour
             AddMapDecor(plate.transform, "ZoneMedalRing_" + sid, icx, icy, 52, 52, gold);
             AddMapDecor(plate.transform, "ZoneMedalFace_" + sid, icx, icy, 46, 46,
                 new Color(1f, 1f, 1f, 0.86f));
-            AddMapIcon(plate.transform, sid, icx, icy, accent, accentDark);
+            // v69: アイコンは地域モチーフではなく担当キャラの顔にする。
+            // 立ち絵の顔まわりを円形に切り抜いてメダリオンへ入れる。
+            // 素材が無い場合は従来のモチーフアイコンに戻る。
+            foreach (Transform child in plate.transform)
+                if (child.name.StartsWith("ZoneIcon")) child.gameObject.SetActive(false);
+            var faceTex = LoadTex(J.GetStr(ch, "portrait"));
+            if (faceTex != null)
+            {
+                var maskGo = FindOrNew(plate.transform, "ZoneFaceMask_" + sid);
+                maskGo.SetActive(true);
+                var maskImg = GetOrAdd<Image>(maskGo);
+                maskImg.sprite = RoundedSprite();
+                maskImg.type = Image.Type.Sliced;
+                maskImg.color = Color.white;
+                maskImg.raycastTarget = false;
+                var mask = GetOrAdd<Mask>(maskGo);
+                mask.showMaskGraphic = false;
+                SetRect(maskGo.GetComponent<RectTransform>(), icx - 23f, icy - 23f, 46f, 46f);
+                var faceGo = FindOrNew(maskGo.transform, "ZoneFace_" + sid);
+                faceGo.SetActive(true);
+                var faceImg = GetOrAdd<RawImage>(faceGo);
+                faceImg.texture = faceTex;
+                faceImg.color = Color.white;
+                faceImg.raycastTarget = false;
+                faceImg.uvRect = MapFaceUv(sid);
+                var frt = faceGo.GetComponent<RectTransform>();
+                frt.anchorMin = Vector2.zero;
+                frt.anchorMax = Vector2.one;
+                frt.offsetMin = Vector2.zero;
+                frt.offsetMax = Vector2.zero;
+            }
+            else
+            {
+                AddMapIcon(plate.transform, sid, icx, icy, accent, accentDark);
+            }
 
             Color plum = new Color(0.26f, 0.16f, 0.24f, 1f);
             var stageLabel = MkLabel(plate.transform, J.GetStr(s, "name"), sid == "savanna" ? 21 : 20, plum,
