@@ -2008,8 +2008,8 @@ public class MainGame : MonoBehaviour
         // シーン生成時（v22）の「Prototype 2 v22 (Unity版)」のまま残ってしまう。
         // 戻り値の Text に直接テキストを入れて、実行中の版数を必ず表示する。
         // これで、タイトル画面右下の版数を見れば、どの版のコードで動いているか分かる。
-        var versionLabel = MkLabelA(pt, "Prototype 2 v67 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
-        versionLabel.text = "Prototype 2 v67 (Unity版)";
+        var versionLabel = MkLabelA(pt, "Prototype 2 v68 (Unity版)", 13, new Color(1, 1, 1, 0.6f), 1080, 688, 184, 20, 1, 0, TextAnchor.UpperRight, "VersionLabel");
+        versionLabel.text = "Prototype 2 v68 (Unity版)";
         versionLabel.fontSize = 13;
     }
 
@@ -2112,6 +2112,25 @@ public class MainGame : MonoBehaviour
         fillRect.offsetMin = Vector2.zero;
         fillRect.offsetMax = Vector2.zero;
         fillGo.transform.SetAsFirstSibling();
+        // v68: 描かれたボタン自体の切り抜き素材を重ね、枠と一緒に拡大する。
+        // 素材が無い場合は枠だけの拡大に戻る。
+        var btnSprite = Resources.Load<Sprite>("assets/title_start_button");
+        if (btnSprite != null)
+        {
+            var overlayGo = FindOrNew(frameGo.transform, "TitleStartButtonOverlay");
+            var overlayImg = GetOrAdd<Image>(overlayGo);
+            overlayImg.sprite = btnSprite;
+            overlayImg.type = Image.Type.Simple;
+            overlayImg.preserveAspect = false;
+            overlayImg.color = Color.white;
+            overlayImg.raycastTarget = false;
+            var overlayRect = overlayGo.GetComponent<RectTransform>();
+            overlayRect.anchorMin = Vector2.zero;
+            overlayRect.anchorMax = Vector2.one;
+            overlayRect.offsetMin = Vector2.zero;
+            overlayRect.offsetMax = Vector2.zero;
+            overlayGo.transform.SetSiblingIndex(1);
+        }
         var frameColor = new Color(1f, 0.85f, 0.45f, 0.9f);
         AddTitleFrameEdge(frameRect, "EdgeTop", new Vector2(0f, 1f), new Vector2(1f, 1f),
             new Vector2(0f, -4f), Vector2.zero, frameColor);
