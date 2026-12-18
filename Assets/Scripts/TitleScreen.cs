@@ -135,6 +135,23 @@ public class TitleScreen : MonoBehaviour
         fillRect.anchorMax = Vector2.one;
         fillRect.offsetMin = Vector2.zero;
         fillRect.offsetMax = Vector2.zero;
+        // v68: 描かれたボタン自体の切り抜き素材を重ね、枠と一緒に拡大する。
+        // 素材が無い場合は枠だけの拡大に戻る。
+        var buttonSprite = Resources.Load<Sprite>("assets/title_start_button");
+        if (buttonSprite != null)
+        {
+            var overlayGo = new GameObject("ButtonOverlay");
+            overlayGo.transform.SetParent(hoverFrame.transform, false);
+            var overlayImage = overlayGo.AddComponent<Image>();
+            overlayImage.sprite = buttonSprite;
+            overlayImage.preserveAspect = false;
+            overlayImage.raycastTarget = false;
+            var overlayRect = overlayGo.GetComponent<RectTransform>();
+            overlayRect.anchorMin = Vector2.zero;
+            overlayRect.anchorMax = Vector2.one;
+            overlayRect.offsetMin = Vector2.zero;
+            overlayRect.offsetMax = Vector2.zero;
+        }
         var frameColor = new Color(1f, 0.85f, 0.45f, 0.9f);
         AddFrameEdge(frameRect, new Vector2(0f, 1f), new Vector2(1f, 1f),
             new Vector2(0f, -4f), Vector2.zero, frameColor); // 上
